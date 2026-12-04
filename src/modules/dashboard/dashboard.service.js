@@ -251,21 +251,28 @@ const getCurrentWorkingSeconds = (attendance) => {
 // ADMIN & HR DASHBOARD
 // ==================================================
 
+
 const getAdminDashboard = async (date) => {
   const selectedDate = getSelectedDate(date);
+  const businessYear = getBusinessYear(selectedDate);
 
-  const businessYear =
-    getBusinessYear(selectedDate);
-
-  // --------------------------------------------------
-  // EMPLOYEE STATISTICS
-  // --------------------------------------------------
-
+  // Execute all independent database queries together
   const [
     totalEmployees,
     activeEmployees,
     inactiveEmployees,
+    todayAttendance,
+    pendingLeaves,
+    approvedLeaves,
+    rejectedLeaves,
+    casualLeaveCount,
+    sickLeaveCount,
+    compOffCount,
+    permissionCount,
+    recentLeaveRequests,
+    holidays,
   ] = await Promise.all([
+    // Employee statistics
     Employee.countDocuments(),
 
     Employee.countDocuments({
@@ -275,65 +282,16 @@ const getAdminDashboard = async (date) => {
     Employee.countDocuments({
       status: "Inactive",
     }),
-  ]);
 
-  // --------------------------------------------------
-  // TODAY ATTENDANCE
-  // --------------------------------------------------
+    // Today's attendance
+    Attendance.find({
+      day: selectedDate,
+    })
+      .select("-__v")
+      .sort({ checkInTime: 1 })
+      .lean(),
 
-  const todayAttendance = await Attendance.find({
-    day: selectedDate,
-  })
-    .select("-__v")
-    .sort({ checkInTime: 1 })
-    .lean();
-
-  const presentToday = todayAttendance.length;
-
-  const checkedIn = todayAttendance.filter(
-    (attendance) =>
-      attendance.checkInTime &&
-      !attendance.checkOutTime
-  ).length;
-
-  const checkedOut = todayAttendance.filter(
-    (attendance) => attendance.checkOutTime
-  ).length;
-
-  const currentlyWorking = checkedIn;
-
-  const notCheckedIn = Math.max(
-    totalEmployees - presentToday,
-    0
-  );
-
-  // --------------------------------------------------
-  // FORMAT ATTENDANCE
-  // --------------------------------------------------
-
-  const formattedAttendance =
-    todayAttendance.map((attendance) => {
-      const workingSeconds =
-        getCurrentWorkingSeconds(attendance);
-
-      return {
-        ...attendance,
-
-        workingHours: getWorkingHours(
-          workingSeconds
-        ),
-      };
-    });
-
-  // --------------------------------------------------
-  // LEAVE STATISTICS
-  // --------------------------------------------------
-
-  const [
-    pendingLeaves,
-    approvedLeaves,
-    rejectedLeaves,
-  ] = await Promise.all([
+    // Leave statistics
     LeaveApply.countDocuments({
       status: "Pending",
     }),
@@ -345,18 +303,8 @@ const getAdminDashboard = async (date) => {
     LeaveApply.countDocuments({
       status: "Rejected",
     }),
-  ]);
 
-  // --------------------------------------------------
-  // LEAVE TYPE COUNTS
-  // --------------------------------------------------
-
-  const [
-    casualLeaveCount,
-    sickLeaveCount,
-    compOffCount,
-    permissionCount,
-  ] = await Promise.all([
+    // Approved leave type counts
     LeaveApply.countDocuments({
       leaveType: "CL",
       status: "Approved",
@@ -378,8 +326,58 @@ const getAdminDashboard = async (date) => {
       },
       status: "Approved",
     }),
+
+    // Recent leave requests
+    LeaveApply.find({})
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .select("-__v")
+      .lean(),
+
+    // Holidays
+    Holiday.find({
+      companyYear: businessYear,
+      status: "Active",
+    })
+      .sort({ holidayDate: 1 })
+      .select("-__v")
+      .lean(),
   ]);
 
+  // Attendance statistics
+  const presentToday = todayAttendance.length;
+
+  const checkedIn = todayAttendance.filter(
+    (attendance) =>
+      attendance.checkInTime &&
+      !attendance.checkOutTime
+  ).length;
+
+  const checkedOut = todayAttendance.filter(
+    (attendance) => attendance.checkOutTime
+  ).length;
+
+  const currentlyWorking = checkedIn;
+
+  const notCheckedIn = Math.max(
+    totalEmployees - presentToday,
+    0
+  );
+
+  // Format attendance
+  const formattedAttendance = todayAttendance.map(
+    (attendance) => {
+      const workingSeconds =
+        getCurrentWorkingSeconds(attendance);
+
+      return {
+        ...attendance,
+        workingHours: getWorkingHours(workingSeconds),
+      };
+    }
+  );
+
+  // Leave type counts
   const leaveTypeCounts = {
     CL: casualLeaveCount,
     SL: sickLeaveCount,
@@ -387,33 +385,7 @@ const getAdminDashboard = async (date) => {
     PERMISSION: permissionCount,
   };
 
-  // --------------------------------------------------
-  // RECENT LEAVE REQUESTS
-  // --------------------------------------------------
-
-  const recentLeaveRequests =
-    await LeaveApply.find({})
-      .sort({ createdAt: -1 })
-      .limit(10)
-      .select("-__v")
-      .lean();
-
-  // --------------------------------------------------
-  // HOLIDAYS
-  // --------------------------------------------------
-
-  const holidays = await Holiday.find({
-    companyYear: businessYear,
-    status: "Active",
-  })
-    .sort({ holidayDate: 1 })
-    .select("-__v")
-    .lean();
-
-  // --------------------------------------------------
-  // ADMIN & HR DASHBOARD RESPONSE
-  // --------------------------------------------------
-
+  // Return existing response structure
   return {
     selectedDate,
 
@@ -450,68 +422,139 @@ const getAdminDashboard = async (date) => {
 // EMPLOYEE DASHBOARD
 // ==================================================
 
-const getEmployeeDashboard = async (
-  userId,
-  date
-) => {
+
+const getEmployeeDashboard = async (userId, date) => {
   const selectedDate = getSelectedDate(date);
+  const businessYear = getBusinessYear(selectedDate);
 
-  const businessYear =
-    getBusinessYear(selectedDate);
-
-  // --------------------------------------------------
-  // VALIDATE USER ID
-  // --------------------------------------------------
-
+  // Validate user ID
   if (
     userId === undefined ||
     userId === null ||
     userId === ""
   ) {
-    const error = new Error(
-      "Employee user ID is required"
-    );
-
+    const error = new Error("Employee user ID is required");
     error.statusCode = 400;
     throw error;
   }
 
-  // --------------------------------------------------
-  // EMPLOYEE DETAILS
-  // FIX: REMOVED POPULATE TEAM
-  // --------------------------------------------------
-
+  // STEP 1: Fetch employee details
   const employee = await Employee.findOne({
     user_id: userId,
   })
-    .select("-password")
+    .select(
+      "user_id employeeId name email designation team status"
+    )
     .lean();
 
   if (!employee) {
-    const error = new Error(
-      "Employee not found"
-    );
-
+    const error = new Error("Employee not found");
     error.statusCode = 404;
     throw error;
   }
 
-  // Safely resolve team name
-  const teamName = await getEmployeeTeamName(
-    employee.team
-  );
+  // STEP 2: Execute independent database operations together
+  const [
+    teamName,
+    attendance,
+    leavePolicy,
+    approvedLeaves,
+    earnedCompOffDates,
+    pending,
+    approved,
+    rejected,
+    attendanceHistory,
+    leaveHistory,
+    holidays,
+  ] = await Promise.all([
 
-  // --------------------------------------------------
-  // TODAY ATTENDANCE
-  // --------------------------------------------------
+    // Resolve employee team
+    getEmployeeTeamName(employee.team),
 
-  const attendance = await Attendance.findOne({
-    user_id: userId,
-    day: selectedDate,
-  })
-    .select("-__v")
-    .lean();
+    // Today's attendance
+    Attendance.findOne({
+      user_id: userId,
+      day: selectedDate,
+    })
+      .select(
+        "day checkInTime checkOutTime sessions totalWorkingSeconds"
+      )
+      .lean(),
 
+    // Leave policy
+    Leave.findOne({
+      businessYear,
+    })
+      .sort({ createdAt: -1 })
+      .select(
+        "casualLeave sickLeave compensatoryOff"
+      )
+      .lean(),
+
+    // Approved leave applications
+    LeaveApply.find({
+      user_id: userId,
+      businessYear,
+      status: "Approved",
+    })
+      .select(
+        "leaveType totalDays totalHours fromDate"
+      )
+      .lean(),
+
+    // Earned compensatory off dates
+    getCompOffEarnedDates(userId, businessYear),
+
+    // Leave request counts
+    LeaveApply.countDocuments({
+      user_id: userId,
+      status: "Pending",
+    }),
+
+    LeaveApply.countDocuments({
+      user_id: userId,
+      status: "Approved",
+    }),
+
+    LeaveApply.countDocuments({
+      user_id: userId,
+      status: "Rejected",
+    }),
+
+    // Attendance history
+    Attendance.find({
+      user_id: userId,
+    })
+      .sort({ day: -1 })
+      .limit(30)
+      .select("-__v")
+      .lean(),
+
+    // Leave history
+    LeaveApply.find({
+      user_id: userId,
+    })
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .select("-__v")
+      .lean(),
+
+    // Holidays
+    Holiday.find({
+      companyYear: businessYear,
+      status: "Active",
+    })
+      .sort({ holidayDate: 1 })
+      .select("-__v")
+      .lean(),
+  ]);
+
+  // Validate compensatory off dates
+  if (!Array.isArray(earnedCompOffDates)) {
+    throw new Error("Invalid earned compensatory off dates");
+  }
+
+  // STEP 3: Process today's attendance
   let todayAttendance = {
     checkInTime: null,
     checkOutTime: null,
@@ -541,16 +584,10 @@ const getEmployeeDashboard = async (
     );
 
     todayAttendance = {
-      checkInTime:
-        attendance.checkInTime || null,
-
-      checkOutTime:
-        attendance.checkOutTime || null,
-
+      checkInTime: attendance.checkInTime || null,
+      checkOutTime: attendance.checkOutTime || null,
       activeCheckInTime,
-
       isCheckedIn,
-
       isCheckedOut,
 
       totalWorkingSeconds: safeNumber(
@@ -558,10 +595,7 @@ const getEmployeeDashboard = async (
       ),
 
       currentWorkingSeconds: workingSeconds,
-
-      workingHours: getWorkingHours(
-        workingSeconds
-      ),
+      workingHours: getWorkingHours(workingSeconds),
 
       status: isCheckedOut
         ? "Checked Out"
@@ -571,30 +605,7 @@ const getEmployeeDashboard = async (
     };
   }
 
-  // --------------------------------------------------
-  // LEAVE POLICY
-  // --------------------------------------------------
-
-  const leavePolicy = await Leave.findOne({
-    businessYear,
-  })
-    .sort({ createdAt: -1 })
-    .lean();
-
-  // --------------------------------------------------
-  // APPROVED LEAVE REQUESTS
-  // --------------------------------------------------
-
-  const approvedLeaves = await LeaveApply.find({
-    user_id: userId,
-    businessYear,
-    status: "Approved",
-  })
-    .select(
-      "leaveType totalDays totalHours fromDate"
-    )
-    .lean();
-
+  // STEP 4: Calculate leave balances
   let usedCL = 0;
   let usedSL = 0;
   let usedCompOff = 0;
@@ -620,9 +631,7 @@ const getEmployeeDashboard = async (
 
       case "PERMISSION":
       case "Permission": {
-        const leaveDate = getDateKey(
-          leave.fromDate
-        );
+        const leaveDate = getDateKey(leave.fromDate);
 
         if (
           leaveDate &&
@@ -641,10 +650,7 @@ const getEmployeeDashboard = async (
     }
   });
 
-  // --------------------------------------------------
-  // LEAVE ALLOCATION
-  // --------------------------------------------------
-
+  // STEP 5: Calculate allocated leave
   const casualAllocated = safeNumber(
     leavePolicy?.casualLeave
   );
@@ -653,74 +659,13 @@ const getEmployeeDashboard = async (
     leavePolicy?.sickLeave
   );
 
-  // --------------------------------------------------
-  // COMPENSATORY OFF ALLOCATION
-  // --------------------------------------------------
-
-  if (
-    typeof getCompOffEarnedDates !== "function"
-  ) {
-    throw new Error(
-      "getCompOffEarnedDates is not exported from leaveApply.service.js"
-    );
-  }
-
-  const earnedCompOffDates =
-    await getCompOffEarnedDates(
-      userId,
-      businessYear
-    );
-
-  if (!Array.isArray(earnedCompOffDates)) {
-    throw new Error(
-      "Invalid earned compensatory off dates"
-    );
-  }
-
   const compOffAllocated =
     safeNumber(leavePolicy?.compensatoryOff) +
     earnedCompOffDates.length;
 
-  // Monthly permission allowance: 4 hours
   const permissionAllocated = 4;
 
-  // --------------------------------------------------
-  // LEAVE REQUEST SUMMARY
-  // --------------------------------------------------
-
-  const [
-    pending,
-    approved,
-    rejected,
-  ] = await Promise.all([
-    LeaveApply.countDocuments({
-      user_id: userId,
-      status: "Pending",
-    }),
-
-    LeaveApply.countDocuments({
-      user_id: userId,
-      status: "Approved",
-    }),
-
-    LeaveApply.countDocuments({
-      user_id: userId,
-      status: "Rejected",
-    }),
-  ]);
-
-  // --------------------------------------------------
-  // ATTENDANCE HISTORY
-  // --------------------------------------------------
-
-  const attendanceHistory = await Attendance.find({
-    user_id: userId,
-  })
-    .sort({ day: -1 })
-    .limit(30)
-    .select("-__v")
-    .lean();
-
+  // STEP 6: Format attendance history
   const formattedAttendanceHistory =
     attendanceHistory.map((item) => {
       const workingSeconds =
@@ -728,41 +673,11 @@ const getEmployeeDashboard = async (
 
       return {
         ...item,
-
-        workingHours: getWorkingHours(
-          workingSeconds
-        ),
+        workingHours: getWorkingHours(workingSeconds),
       };
     });
 
-  // --------------------------------------------------
-  // LEAVE HISTORY
-  // --------------------------------------------------
-
-  const leaveHistory = await LeaveApply.find({
-    user_id: userId,
-  })
-    .sort({ createdAt: -1 })
-    .limit(30)
-    .select("-__v")
-    .lean();
-
-  // --------------------------------------------------
-  // HOLIDAYS
-  // --------------------------------------------------
-
-  const holidays = await Holiday.find({
-    companyYear: businessYear,
-    status: "Active",
-  })
-    .sort({ holidayDate: 1 })
-    .select("-__v")
-    .lean();
-
-  // --------------------------------------------------
-  // EMPLOYEE DASHBOARD RESPONSE
-  // --------------------------------------------------
-
+  // STEP 7: Return dashboard response
   return {
     employee: {
       user_id: employee.user_id,
@@ -770,10 +685,7 @@ const getEmployeeDashboard = async (
       name: employee.name,
       email: employee.email,
       designation: employee.designation,
-
-      // FIX: SAFE TEAM NAME
       team: teamName,
-
       status: employee.status,
     },
 
@@ -784,9 +696,7 @@ const getEmployeeDashboard = async (
     leaveBalance: {
       casualLeave: {
         allocated: casualAllocated,
-
         used: usedCL,
-
         available: Math.max(
           casualAllocated - usedCL,
           0
@@ -795,9 +705,7 @@ const getEmployeeDashboard = async (
 
       sickLeave: {
         allocated: sickAllocated,
-
         used: usedSL,
-
         available: Math.max(
           sickAllocated - usedSL,
           0
@@ -806,9 +714,7 @@ const getEmployeeDashboard = async (
 
       compensatoryOff: {
         allocated: compOffAllocated,
-
         used: usedCompOff,
-
         available: Math.max(
           compOffAllocated - usedCompOff,
           0
@@ -817,9 +723,7 @@ const getEmployeeDashboard = async (
 
       permissions: {
         allocated: permissionAllocated,
-
         used: usedPermissions,
-
         available: Math.max(
           permissionAllocated - usedPermissions,
           0
@@ -840,6 +744,7 @@ const getEmployeeDashboard = async (
     holidays,
   };
 };
+
 
 // ==================================================
 // EXPORTS

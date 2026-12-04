@@ -103,6 +103,33 @@ const getAttendanceCronStatus = async (req, res) => {
   });
 };
 
+
+// TIME CHECKER - Get logged-in employee's attendance status
+const getMyAttendanceStatus = async (req, res, next) => {
+  try {
+    const user_id = req.user.user_id;
+
+    if (!user_id) {
+      return res.status(401).json({
+        success: false,
+        message: "User ID not found in token",
+      });
+    }
+
+    const attendance =
+      await attendanceService.getMyAttendanceStatus(user_id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Attendance status fetched successfully",
+      data: attendance,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+
 // DAILY ATTENDANCE
 const getDailyAttendance = async (
   req,
@@ -427,6 +454,7 @@ module.exports = {
   checkIn,
   checkOut,
   getAttendanceCronStatus,
+  getMyAttendanceStatus,
   getDailyAttendance,
   getAttendanceHistory,
   getEmployeeAttendance,

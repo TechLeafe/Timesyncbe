@@ -9,6 +9,7 @@ const {
   checkOut,
   getAttendanceCronStatus,
   getDailyAttendance,
+  getMyAttendanceStatus, 
   getAttendanceHistory,
   getEmployeeAttendance,
   getAttendanceApprovals,
@@ -80,6 +81,9 @@ router.post(
   "/daily",
   getDailyAttendance
 );
+
+// Logged-in Employee's Daily Attendance Status
+router.get("/my-status", getMyAttendanceStatus);
 
 // ========================================
 // Attendance History

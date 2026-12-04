@@ -49,4 +49,10 @@ leaveSchema.index(
     { unique: true }
 );
 
+// Dashboard optimization: business year + latest policy
+leaveSchema.index({
+  businessYear: 1,
+  createdAt: -1,
+});
+
 module.exports = mongoose.model("Leave", leaveSchema);

@@ -77,5 +77,17 @@ const leaveApplySchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+// Dashboard: leave counts and approved leave lookup
+leaveApplySchema.index({
+  user_id: 1,
+  status: 1,
+  businessYear: 1,
+});
+
+// Dashboard: latest leave history
+leaveApplySchema.index({
+  user_id: 1,
+  createdAt: -1,
+});
 
 module.exports = mongoose.model("LeaveApply", leaveApplySchema);

@@ -1468,6 +1468,21 @@ const correctAttendanceStatus = async (
   throw error;
 };
 
+const getMyAttendanceStatus = async (user_id) => {
+  const selectedDate = getToday();
+
+  const attendance = await Attendance.findOne({
+    user_id,
+    day: selectedDate,
+  })
+    .select(
+      "user_id employeeId email day checkInTime checkOutTime totalWorkingSeconds sessions attendanceStatus"
+    )
+    .lean();
+
+  return attendance;
+};
+
 module.exports = {
   checkIn,
   checkOut,
@@ -1483,4 +1498,5 @@ module.exports = {
   getSuggestedAttendanceStatus,
   getPermissionCreditInfo,
   hasDailyFinalizationWindowOpened,
+  getMyAttendanceStatus,
 };

@@ -55,6 +55,11 @@ holidaySchema.index(
     unique: true,
   }
 );
+holidaySchema.index({
+  companyYear: 1,
+  status: 1,
+  holidayDate: 1,
+});
 
 module.exports = mongoose.model(
   "Holiday",

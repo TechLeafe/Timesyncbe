@@ -744,6 +744,7 @@ const reviewLeave = async (
   return updatedLeaveRequest;
 };
 
+
 // 5. Get Leave Balance Summary for Dashboard
 const getLeaveBalance = async (user_id, businessYearParam) => {
   const businessYear =
@@ -751,14 +752,23 @@ const getLeaveBalance = async (user_id, businessYearParam) => {
       ? businessYearParam.trim()
       : getBusinessYear();
 
-  const employee = await Employee.findOne({ user_id });
+  // Fetch employee and leave policy concurrently
+  const [employee, leavePolicy] = await Promise.all([
+    Employee.findOne({ user_id })
+      .select("_id")
+      .lean(),
+
+    Leave.findOne({ businessYear })
+      .select("casualLeave sickLeave compensatoryOff")
+      .lean(),
+  ]);
+
   if (!employee) {
     const error = new Error("Employee not found");
     error.statusCode = 404;
     throw error;
   }
 
-  const leavePolicy = await Leave.findOne({ businessYear });
   if (!leavePolicy) {
     const error = new Error(
       `Leave policy not found for business year ${businessYear}`
@@ -767,12 +777,32 @@ const getLeaveBalance = async (user_id, businessYearParam) => {
     throw error;
   }
 
-  // Find all approved leaves for this employee in the current business year
-  const approvedLeaves = await LeaveApply.find({
-    user_id,
-    businessYear,
-    status: "Approved",
-  });
+  // Fetch only the required approved leave fields
+  const indiaDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  // Run independent balance calculations concurrently
+  const [
+    approvedLeaves,
+    earnedCompOffDates,
+    currentMonthUsage,
+  ] = await Promise.all([
+    LeaveApply.find({
+      user_id,
+      businessYear,
+      status: "Approved",
+    })
+      .select("leaveType totalDays totalHours")
+      .lean(),
+
+    getCompOffEarnedDates(user_id, businessYear),
+
+    getApprovedPermissionHours(user_id, indiaDate),
+  ]);
 
   // Calculate used days/hours by leave type
   const used = {
@@ -792,23 +822,10 @@ const getLeaveBalance = async (user_id, businessYearParam) => {
 
   const totalCL = leavePolicy.casualLeave || 0;
   const totalSL = leavePolicy.sickLeave || 0;
-  const earnedCompOffDates = await getCompOffEarnedDates(
-    user_id,
-    businessYear
-  );
+
   const totalCompOff =
     (Number(leavePolicy.compensatoryOff) || 0) +
     earnedCompOffDates.length;
-  const indiaDate = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-  const currentMonthUsage = await getApprovedPermissionHours(
-    user_id,
-    indiaDate
-  );
 
   return {
     businessYear,
@@ -838,6 +855,7 @@ const getLeaveBalance = async (user_id, businessYearParam) => {
     },
   };
 };
+
 
 module.exports = {
   applyLeave,
