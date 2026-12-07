@@ -1,73 +1,35 @@
-
 const ExcelJS = require("exceljs");
 
-async function generateAttendanceExcel(rows) {
+async function generateAttendanceExcel(rows, leaveType = "ALL") {
   const workbook = new ExcelJS.Workbook();
-
-  const worksheet = workbook.addWorksheet(
-    "Attendance Summary"
-  );
+  const worksheet = workbook.addWorksheet("Attendance Report");
 
   worksheet.columns = [
-    { header: "S.No.", key: "serialNo", width: 10 },
     { header: "Employee ID", key: "employeeId", width: 18 },
     { header: "Employee Name", key: "employeeName", width: 28 },
-    { header: "Total Days", key: "totalDays", width: 14 },
-    { header: "Present", key: "present", width: 14 },
-    { header: "Absent", key: "absent", width: 14 },
-    { header: "Total Leave Days", key: "totalLeaveDays", width: 18 },
-    { header: "CL", key: "cl", width: 12 },
-    { header: "SL", key: "sl", width: 12 },
-    { header: "Comp Off", key: "compOff", width: 14 },
-    { header: "LOP", key: "lop", width: 12 },
+    { header: "Date", key: "date", width: 16 },
+    { header: "Attendance Status", key: "attendanceStatus", width: 22 },
+    { header: "Leave Type", key: "leaveType", width: 24 },
+    ...(leaveType === "ALL" || leaveType === "PERMISSION"
+      ? [{ header: "Permission Duration", key: "permissionDuration", width: 22 }]
+      : []),
   ];
 
-  rows.forEach((row, index) => {
-    worksheet.addRow({
-      serialNo: index + 1,
-      employeeId: row.employeeId,
-      employeeName: row.employeeName,
-      totalDays: row.totalDays,
-      present: row.present,
-      absent: row.absent,
-      totalLeaveDays: row.totalLeaveDays,
-      cl: row.cl,
-      sl: row.sl,
-      compOff: row.compOff,
-      lop: row.lop,
-    });
+  rows.forEach((row) => {
+    worksheet.addRow(row);
   });
 
   const header = worksheet.getRow(1);
-
-  header.font = {
-    bold: true,
-    color: { argb: "FFFFFFFF" },
-  };
-
+  header.font = { bold: true, color: { argb: "FFFFFFFF" } };
   header.fill = {
     type: "pattern",
     pattern: "solid",
     fgColor: { argb: "FF025B82" },
   };
 
-  header.alignment = {
-    horizontal: "center",
-    vertical: "middle",
-  };
-
-  worksheet.views = [
-    { state: "frozen", ySplit: 1 },
-  ];
-
-  worksheet.autoFilter = {
-    from: "A1",
-    to: "K1",
-  };
+  worksheet.views = [{ state: "frozen", ySplit: 1 }];
 
   return workbook.xlsx.writeBuffer();
 }
 
-module.exports = {
-  generateAttendanceExcel,
-};
+module.exports = { generateAttendanceExcel };

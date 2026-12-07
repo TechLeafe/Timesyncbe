@@ -1,9 +1,13 @@
 const attendanceService = require("./attendance.service");
 const attendanceCronStatus = require("./attendanceCronStatus");
 const attendanceScheduler = require("./attendanceScheduler");
-const { generateAttendanceExcel } = require("./attendanceExport.service");
+const {
+  generateAttendanceExcel,
+} = require("./attendanceExport.service");
 
-const { validateAttendancePayload } = require("./attendance.validation");
+const {
+  validateAttendancePayload,
+} = require("./attendance.validation");
 
 // Get target user ID based on logged-in user's role
 const getTargetUserId = (req) => {
@@ -11,7 +15,9 @@ const getTargetUserId = (req) => {
   const userType = Number(req.user.userType);
 
   const requestedUserId =
-    typeof req.body.user_id === "string" ? req.body.user_id.trim() : "";
+    typeof req.body.user_id === "string"
+      ? req.body.user_id.trim()
+      : "";
 
   // Admin = 1
   // HR = 2
@@ -37,7 +43,8 @@ const checkIn = async (req, res, next) => {
       });
     }
 
-    const attendance = await attendanceService.checkIn(user_id);
+    const attendance =
+      await attendanceService.checkIn(user_id);
 
     return res.status(201).json({
       success: true,
@@ -61,7 +68,8 @@ const checkOut = async (req, res, next) => {
       });
     }
 
-    const attendance = await attendanceService.checkOut(user_id);
+    const attendance =
+      await attendanceService.checkOut(user_id);
 
     return res.status(200).json({
       success: true,
@@ -95,6 +103,7 @@ const getAttendanceCronStatus = async (req, res) => {
   });
 };
 
+
 // TIME CHECKER - Get logged-in employee's attendance status
 const getMyAttendanceStatus = async (req, res, next) => {
   try {
@@ -107,7 +116,8 @@ const getMyAttendanceStatus = async (req, res, next) => {
       });
     }
 
-    const attendance = await attendanceService.getMyAttendanceStatus(user_id);
+    const attendance =
+      await attendanceService.getMyAttendanceStatus(user_id);
 
     return res.status(200).json({
       success: true,
@@ -119,90 +129,16 @@ const getMyAttendanceStatus = async (req, res, next) => {
   }
 };
 
+
 // DAILY ATTENDANCE
-const getDailyAttendance = async (req, res, next) => {
+const getDailyAttendance = async (
+  req,
+  res,
+  next
+) => {
   try {
-    const validation = validateAttendancePayload(req.body);
-
-    if (!validation.isValid) {
-      return res.status(400).json({
-        success: false,
-        message: "Validation failed",
-        errors: validation.errors,
-      });
-    }
-
-    const user_id = getTargetUserId(req);
-
-    const date = typeof req.body.date === "string" ? req.body.date.trim() : "";
-
-    const attendance = await attendanceService.getDailyAttendance(
-      user_id,
-      date,
-    );
-
-    return res.status(200).json({
-      success: true,
-      message: "Daily attendance fetched successfully",
-      data: attendance,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// ATTENDANCE HISTORY
-const getAttendanceHistory = async (req, res, next) => {
-  try {
-    const validation = validateAttendancePayload(req.body);
-
-    if (!validation.isValid) {
-      return res.status(400).json({
-        success: false,
-        message: "Validation failed",
-        errors: validation.errors,
-      });
-    }
-
-    const finalization = await attendanceScheduler.ensureDueFinalization();
-    if (finalization.error) {
-      return next(finalization.error);
-    }
-
-    const user_id = getTargetUserId(req);
-
-    const date = typeof req.body.date === "string" ? req.body.date.trim() : "";
-
-    const attendance = await attendanceService.getAttendanceHistory(
-      user_id,
-      date,
-    );
-
-    return res.status(200).json({
-      success: true,
-      message: "Attendance history fetched successfully",
-      data: attendance,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// PARTICULAR EMPLOYEE ATTENDANCE
-// Admin / HR only
-const getEmployeeAttendance = async (req, res, next) => {
-  try {
-    const userType = Number(req.user.userType);
-
-    // Only Admin and HR
-    if (userType !== 1 && userType !== 2) {
-      return res.status(403).json({
-        success: false,
-        message: "You do not have permission to view employee attendance",
-      });
-    }
-
-    const validation = validateAttendancePayload(req.body);
+    const validation =
+      validateAttendancePayload(req.body);
 
     if (!validation.isValid) {
       return res.status(400).json({
@@ -213,7 +149,117 @@ const getEmployeeAttendance = async (req, res, next) => {
     }
 
     const user_id =
-      typeof req.body.user_id === "string" ? req.body.user_id.trim() : "";
+      getTargetUserId(req);
+
+    const date =
+      typeof req.body.date === "string"
+        ? req.body.date.trim()
+        : "";
+
+    const attendance =
+      await attendanceService.getDailyAttendance(
+        user_id,
+        date
+      );
+
+    return res.status(200).json({
+      success: true,
+      message:
+        "Daily attendance fetched successfully",
+      data: attendance,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ATTENDANCE HISTORY
+const getAttendanceHistory = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const validation =
+      validateAttendancePayload(req.body);
+
+    if (!validation.isValid) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: validation.errors,
+      });
+    }
+
+    const finalization =
+      await attendanceScheduler.ensureDueFinalization();
+    if (finalization.error) {
+      return next(finalization.error);
+    }
+
+    const user_id =
+      getTargetUserId(req);
+
+    const date =
+      typeof req.body.date === "string"
+        ? req.body.date.trim()
+        : "";
+
+    const attendance =
+      await attendanceService.getAttendanceHistory(
+        user_id,
+        date
+      );
+
+    return res.status(200).json({
+      success: true,
+      message:
+        "Attendance history fetched successfully",
+      data: attendance,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// PARTICULAR EMPLOYEE ATTENDANCE
+// Admin / HR only
+const getEmployeeAttendance = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const userType =
+      Number(req.user.userType);
+
+    // Only Admin and HR
+    if (
+      userType !== 1 &&
+      userType !== 2
+    ) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "You do not have permission to view employee attendance",
+      });
+    }
+
+    const validation =
+      validateAttendancePayload(req.body);
+
+    if (!validation.isValid) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: validation.errors,
+      });
+    }
+
+    const user_id =
+      typeof req.body.user_id === "string"
+        ? req.body.user_id.trim()
+        : "";
 
     if (!user_id) {
       return res.status(400).json({
@@ -222,16 +268,21 @@ const getEmployeeAttendance = async (req, res, next) => {
       });
     }
 
-    const date = typeof req.body.date === "string" ? req.body.date.trim() : "";
+    const date =
+      typeof req.body.date === "string"
+        ? req.body.date.trim()
+        : "";
 
-    const attendance = await attendanceService.getEmployeeAttendance(
-      user_id,
-      date,
-    );
+    const attendance =
+      await attendanceService.getEmployeeAttendance(
+        user_id,
+        date
+      );
 
     return res.status(200).json({
       success: true,
-      message: "Employee attendance fetched successfully",
+      message:
+        "Employee attendance fetched successfully",
       data: attendance,
     });
   } catch (error) {
@@ -254,7 +305,8 @@ const getAttendanceApprovals = async (req, res, next) => {
   if (!requireReviewer(req, res)) return;
 
   try {
-    const approvals = await attendanceService.getAttendanceApprovals();
+    const approvals =
+      await attendanceService.getAttendanceApprovals();
     return res.status(200).json({
       success: true,
       message: "Pending attendance approvals fetched successfully",
@@ -284,7 +336,7 @@ const reviewAttendance = async (req, res, next) => {
     const attendance = await attendanceService.reviewAttendance(
       attendanceId.trim(),
       decision,
-      req.user.user_id,
+      req.user.user_id
     );
 
     return res.status(200).json({
@@ -301,7 +353,13 @@ const correctAttendanceStatus = async (req, res, next) => {
   if (!requireReviewer(req, res)) return;
 
   try {
-    const { user_id, date, currentStatus, attendanceStatus, reason } = req.body;
+    const {
+      user_id,
+      date,
+      currentStatus,
+      attendanceStatus,
+      reason,
+    } = req.body;
     if (
       typeof user_id !== "string" ||
       !user_id.trim() ||
@@ -326,7 +384,7 @@ const correctAttendanceStatus = async (req, res, next) => {
       currentStatus,
       attendanceStatus,
       reason,
-      req.user.user_id,
+      req.user.user_id
     );
 
     return res.status(200).json({
@@ -351,8 +409,7 @@ const exportAttendance = async (req, res, next) => {
     if (!isValidDate(startDate) || !isValidDate(endDate)) {
       return res.status(400).json({
         success: false,
-        message:
-          "Valid startDate and endDate are required in YYYY-MM-DD format",
+        message: "Valid startDate and endDate are required in YYYY-MM-DD format",
       });
     }
 
@@ -374,20 +431,18 @@ const exportAttendance = async (req, res, next) => {
     const rows = await attendanceService.getAttendanceExportRows(
       startDate,
       endDate,
-      leaveType,
+      leaveType
     );
-
-    console.log("Attendance Export Rows Count:", rows.length);
-    console.log("Attendance Export Sample:", rows.slice(0, 3));
-
     const workbook = await generateAttendanceExcel(rows, leaveType);
 
     res
       .status(200)
-      .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+      .type(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      )
       .set(
         "Content-Disposition",
-        `attachment; filename="Employee_Attendance_${startDate}_to_${endDate}.xlsx"`,
+        `attachment; filename="Employee_Attendance_${startDate}_to_${endDate}.xlsx"`
       )
       .send(Buffer.from(workbook));
   } catch (error) {

@@ -70,7 +70,7 @@ const getTotalWorkingSeconds = (attendance, asOf) => {
       (interval) =>
         Number.isFinite(interval.start) &&
         Number.isFinite(interval.end) &&
-        interval.end > interval.start,
+        interval.end > interval.start
     )
     .sort((left, right) => left.start - right.start);
 
@@ -84,13 +84,16 @@ const getTotalWorkingSeconds = (attendance, asOf) => {
     }
 
     if (interval.start <= currentInterval.end) {
-      currentInterval.end = Math.max(currentInterval.end, interval.end);
+      currentInterval.end = Math.max(
+        currentInterval.end,
+        interval.end
+      );
       continue;
     }
 
     totalSeconds += calculateWorkingSeconds(
       currentInterval.start,
-      currentInterval.end,
+      currentInterval.end
     );
     currentInterval = { ...interval };
   }
@@ -98,7 +101,7 @@ const getTotalWorkingSeconds = (attendance, asOf) => {
   if (currentInterval) {
     totalSeconds += calculateWorkingSeconds(
       currentInterval.start,
-      currentInterval.end,
+      currentInterval.end
     );
   }
 
@@ -156,8 +159,8 @@ const getUnworkedSeconds = (requestedIntervals, actualIntervals) => {
       eligibleSeconds += Math.max(
         0,
         Math.floor(
-          (Math.min(actual.start, requested.end) - remainingStart) / 1000,
-        ),
+          (Math.min(actual.start, requested.end) - remainingStart) / 1000
+        )
       );
       remainingStart = Math.max(remainingStart, actual.end);
       if (remainingStart >= requested.end) break;
@@ -171,8 +174,12 @@ const getUnworkedSeconds = (requestedIntervals, actualIntervals) => {
 
 const getPermissionInterval = (permission, day) => {
   if (!permission.fromTime || !permission.toTime) return null;
-  const start = new Date(`${day}T${permission.fromTime}:00+05:30`).getTime();
-  const end = new Date(`${day}T${permission.toTime}:00+05:30`).getTime();
+  const start = new Date(
+    `${day}T${permission.fromTime}:00+05:30`
+  ).getTime();
+  const end = new Date(
+    `${day}T${permission.toTime}:00+05:30`
+  ).getTime();
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     return null;
   }
@@ -182,14 +189,18 @@ const getPermissionInterval = (permission, day) => {
 const getPermissionCreditInfo = (
   attendance,
   permissions,
-  asOf = new Date(),
+  asOf = new Date()
 ) => {
   const approvedPermissions = permissions.filter(
-    (permission) => permission.status === "Approved",
+    (permission) => permission.status === "Approved"
   );
   const dayBounds = getDayBounds(attendance.day);
-  const shiftStart = new Date(`${attendance.day}T09:00:00+05:30`).getTime();
-  const shiftEnd = new Date(`${attendance.day}T18:00:00+05:30`).getTime();
+  const shiftStart = new Date(
+    `${attendance.day}T09:00:00+05:30`
+  ).getTime();
+  const shiftEnd = new Date(
+    `${attendance.day}T18:00:00+05:30`
+  ).getTime();
   const actualIntervals = mergeIntervals(
     (attendance.sessions?.length
       ? attendance.sessions
@@ -201,21 +212,22 @@ const getPermissionCreditInfo = (
             },
           ]
         : []
-    ).map((session) => ({
-      start: Math.max(
-        new Date(session.checkInTime).getTime(),
-        dayBounds.start.getTime(),
-        shiftStart,
-      ),
-      end: Math.min(
-        session.checkOutTime
-          ? new Date(session.checkOutTime).getTime()
-          : asOf.getTime(),
-        dayBounds.end.getTime(),
-        shiftEnd,
-        asOf.getTime(),
-      ),
-    })),
+    )
+      .map((session) => ({
+        start: Math.max(
+          new Date(session.checkInTime).getTime(),
+          dayBounds.start.getTime(),
+          shiftStart
+        ),
+        end: Math.min(
+          session.checkOutTime
+            ? new Date(session.checkOutTime).getTime()
+            : asOf.getTime(),
+          dayBounds.end.getTime(),
+          shiftEnd,
+          asOf.getTime()
+        ),
+      }))
   );
   const requestedIntervals = mergeIntervals(
     approvedPermissions
@@ -224,14 +236,16 @@ const getPermissionCreditInfo = (
       .map((interval) => ({
         start: Math.max(interval.start, shiftStart),
         end: Math.min(interval.end, shiftEnd, asOf.getTime()),
-      })),
+      }))
   );
 
   const eligibleSeconds = getUnworkedSeconds(
     requestedIntervals,
-    actualIntervals,
+    actualIntervals
   );
-  const lateStart = new Date(`${attendance.day}T11:00:00+05:30`).getTime();
+  const lateStart = new Date(
+    `${attendance.day}T11:00:00+05:30`
+  ).getTime();
   const checkIn = attendance.checkInTime
     ? new Date(attendance.checkInTime).getTime()
     : lateStart;
@@ -243,16 +257,18 @@ const getPermissionCreditInfo = (
         end: Math.min(interval.end, checkIn),
       }))
       .filter((interval) => interval.end > interval.start),
-    actualIntervals,
+    actualIntervals
   );
 
   const requestedPermissionHours = permissions.reduce(
-    (total, permission) => total + (Number(permission.totalHours) || 0),
-    0,
+    (total, permission) =>
+      total + (Number(permission.totalHours) || 0),
+    0
   );
   const approvedPermissionRequestedHours = approvedPermissions.reduce(
-    (total, permission) => total + (Number(permission.totalHours) || 0),
-    0,
+    (total, permission) =>
+      total + (Number(permission.totalHours) || 0),
+    0
   );
   // Once HR approves a permission request, credit its full requested duration
   // toward attendance. The eligible interval can be shorter when it overlaps
@@ -266,9 +282,12 @@ const getPermissionCreditInfo = (
     approvedPermissionHours,
     lateArrivalUncoveredMinutes: Math.max(
       0,
-      lateMinutes - eligibleLateSeconds / 60,
+      lateMinutes - eligibleLateSeconds / 60
     ),
-    permissionStatus: statuses.length > 1 ? "Mixed" : statuses[0] || null,
+    permissionStatus:
+      statuses.length > 1
+        ? "Mixed"
+        : statuses[0] || null,
     permissionStatuses: statuses,
     permissionRequests: permissions.map((permission) => ({
       totalHours: Number(permission.totalHours) || 0,
@@ -283,7 +302,7 @@ const getSuggestedAttendanceStatus = (
   attendance,
   asOf,
   approvedPermissionHours = 0,
-  lateArrivalUncoveredMinutes,
+  lateArrivalUncoveredMinutes
 ) => {
   if (!attendance.checkInTime) {
     return "Absent";
@@ -291,13 +310,15 @@ const getSuggestedAttendanceStatus = (
 
   const lateMinutes = Math.max(
     0,
-    getMinutesInIndia(new Date(attendance.checkInTime)) - 11 * 60,
+    getMinutesInIndia(new Date(attendance.checkInTime)) -
+      11 * 60
   );
   const uncoveredLateMinutes =
     lateArrivalUncoveredMinutes === undefined
       ? Math.max(
           0,
-          lateMinutes - Math.max(0, Number(approvedPermissionHours) || 0) * 60,
+          lateMinutes -
+            Math.max(0, Number(approvedPermissionHours) || 0) * 60
         )
       : Math.max(0, Number(lateArrivalUncoveredMinutes) || 0);
 
@@ -308,13 +329,17 @@ const getSuggestedAttendanceStatus = (
   }
 
   // Calculate actual working hours
-  const workingSeconds = getTotalWorkingSeconds(attendance, asOf);
+  const workingSeconds = getTotalWorkingSeconds(
+    attendance,
+    asOf
+  );
 
   // Only approved permission is passed to this function
   const permissionSeconds =
     Math.max(0, Number(approvedPermissionHours) || 0) * 3600;
 
-  const effectiveSeconds = workingSeconds + permissionSeconds;
+  const effectiveSeconds =
+    workingSeconds + permissionSeconds;
 
   // Early departure before 4:30 PM
   if (effectiveSeconds >= 9 * 3600) {
@@ -336,9 +361,10 @@ const getSuggestedAttendanceStatus = (
   return "Absent";
 };
 
+
 const finalizeAttendanceForDay = async (
   day = getToday(),
-  asOf = new Date(),
+  asOf = new Date()
 ) => {
   if (!hasDailyFinalizationWindowOpened(day)) {
     return day;
@@ -409,13 +435,13 @@ const finalizeAttendanceForDay = async (
   }).select("user_id employeeId email");
   const attendances = await Attendance.find({ day });
   const attendanceByUser = new Map(
-    attendances.map((attendance) => [attendance.user_id, attendance]),
+    attendances.map((attendance) => [attendance.user_id, attendance])
   );
 
   for (const employee of employees) {
     const userLeaves = leavesByUser.get(employee.user_id) || [];
     const hasFullDayLeave = userLeaves.some(
-      (leave) => String(leave.leaveType).toUpperCase() !== "PERMISSION",
+      (leave) => String(leave.leaveType).toUpperCase() !== "PERMISSION"
     );
     if (hasFullDayLeave) continue;
     const permissionRequests =
@@ -458,34 +484,37 @@ const finalizeAttendanceForDay = async (
     }
 
     if (attendance.checkOutTime) {
-      attendance.totalWorkingSeconds = getTotalWorkingSeconds(attendance, asOf);
+      attendance.totalWorkingSeconds = getTotalWorkingSeconds(
+        attendance,
+        asOf
+      );
     }
 
     const permissionCredit = getPermissionCreditInfo(
       attendance,
       permissionRequests,
-      asOf,
+      asOf
     );
-    const monthlyPermissionUsedHours = await getMonthlyPermissionUsedHours(
-      employee.user_id,
-      day,
-    );
+    const monthlyPermissionUsedHours =
+      await getMonthlyPermissionUsedHours(employee.user_id, day);
     const attendanceStatus = attendance.checkInTime
       ? getSuggestedAttendanceStatus(
           attendance,
           asOf,
           permissionCredit.approvedPermissionHours,
-          permissionCredit.lateArrivalUncoveredMinutes,
+          permissionCredit.lateArrivalUncoveredMinutes
         )
       : "Absent";
 
     const finalizedAt = new Date();
     const update = {
       totalWorkingSeconds: attendance.totalWorkingSeconds,
-      requestedPermissionHours: permissionCredit.requestedPermissionHours,
+      requestedPermissionHours:
+        permissionCredit.requestedPermissionHours,
       approvedPermissionRequestedHours:
         permissionCredit.approvedPermissionRequestedHours,
-      approvedPermissionHours: permissionCredit.approvedPermissionHours,
+      approvedPermissionHours:
+        permissionCredit.approvedPermissionHours,
       totalCreditedWorkingSeconds:
         (Number(attendance.totalWorkingSeconds) || 0) +
         permissionCredit.approvedPermissionHours * 3600,
@@ -493,13 +522,16 @@ const finalizeAttendanceForDay = async (
       monthlyPermissionUsedHours,
       monthlyPermissionRemainingHours: Math.max(
         0,
-        MONTHLY_PERMISSION_LIMIT_HOURS - monthlyPermissionUsedHours,
+        MONTHLY_PERMISSION_LIMIT_HOURS - monthlyPermissionUsedHours
       ),
       finalizedAt,
       approvalStatus: "Pending",
     };
 
-    await Attendance.updateOne({ _id: attendance._id }, { $set: update });
+    await Attendance.updateOne(
+      { _id: attendance._id },
+      { $set: update }
+    );
 
     if (!attendance.attendanceStatusManuallyCorrected) {
       await Attendance.updateOne(
@@ -507,7 +539,7 @@ const finalizeAttendanceForDay = async (
           _id: attendance._id,
           attendanceStatusManuallyCorrected: { $ne: true },
         },
-        { $set: { attendanceStatus } },
+        { $set: { attendanceStatus } }
       );
     }
   }
@@ -524,17 +556,23 @@ const isValidDate = (date) => {
   const parsedDate = new Date(`${date}T00:00:00.000Z`);
 
   return (
-    !isNaN(parsedDate.getTime()) && parsedDate.toISOString().startsWith(date)
+    !isNaN(parsedDate.getTime()) &&
+    parsedDate.toISOString().startsWith(date)
   );
 };
 
 // Calculate working seconds
-const calculateWorkingSeconds = (checkInTime, endTime) => {
+const calculateWorkingSeconds = (
+  checkInTime,
+  endTime
+) => {
   return Math.max(
     0,
     Math.floor(
-      (new Date(endTime).getTime() - new Date(checkInTime).getTime()) / 1000,
-    ),
+      (new Date(endTime).getTime() -
+        new Date(checkInTime).getTime()) /
+        1000
+    )
   );
 };
 
@@ -562,13 +600,16 @@ const getMonthlyPermissionUsedHours = async (user_id, day) => {
     .lean();
   return approvedPermissions.reduce(
     (total, permission) => total + (Number(permission.totalHours) || 0),
-    0,
+    0
   );
 };
 
 const refreshAttendanceStatus = async (user_id, day) => {
   const attendance = await Attendance.findOne({ user_id, day });
-  if (!attendance || (!attendance.finalizedAt && !attendance.checkOutTime)) {
+  if (
+    !attendance ||
+    (!attendance.finalizedAt && !attendance.checkOutTime)
+  ) {
     return attendance;
   }
 
@@ -577,17 +618,17 @@ const refreshAttendanceStatus = async (user_id, day) => {
   const permissionCredit = getPermissionCreditInfo(
     attendance,
     permissions,
-    asOf,
+    asOf
   );
-  const monthlyPermissionUsedHours = await getMonthlyPermissionUsedHours(
-    user_id,
-    day,
-  );
+  const monthlyPermissionUsedHours =
+    await getMonthlyPermissionUsedHours(user_id, day);
   const update = {
-    requestedPermissionHours: permissionCredit.requestedPermissionHours,
+    requestedPermissionHours:
+      permissionCredit.requestedPermissionHours,
     approvedPermissionRequestedHours:
       permissionCredit.approvedPermissionRequestedHours,
-    approvedPermissionHours: permissionCredit.approvedPermissionHours,
+    approvedPermissionHours:
+      permissionCredit.approvedPermissionHours,
     totalCreditedWorkingSeconds:
       getTotalWorkingSeconds(attendance, asOf) +
       permissionCredit.approvedPermissionHours * 3600,
@@ -595,24 +636,27 @@ const refreshAttendanceStatus = async (user_id, day) => {
     monthlyPermissionUsedHours,
     monthlyPermissionRemainingHours: Math.max(
       0,
-      MONTHLY_PERMISSION_LIMIT_HOURS - monthlyPermissionUsedHours,
+      MONTHLY_PERMISSION_LIMIT_HOURS - monthlyPermissionUsedHours
     ),
   };
-  await Attendance.updateOne({ _id: attendance._id }, { $set: update });
+  await Attendance.updateOne(
+    { _id: attendance._id },
+    { $set: update }
+  );
 
   if (!attendance.attendanceStatusManuallyCorrected) {
     const attendanceStatus = getSuggestedAttendanceStatus(
       attendance,
       asOf,
       permissionCredit.approvedPermissionHours,
-      permissionCredit.lateArrivalUncoveredMinutes,
+      permissionCredit.lateArrivalUncoveredMinutes
     );
     await Attendance.updateOne(
       {
         _id: attendance._id,
         attendanceStatusManuallyCorrected: { $ne: true },
       },
-      { $set: { attendanceStatus } },
+      { $set: { attendanceStatus } }
     );
   }
 
@@ -632,7 +676,9 @@ const checkIn = async (user_id) => {
   }
 
   if (employee.status === "Inactive") {
-    const error = new Error("Employee account is inactive");
+    const error = new Error(
+      "Employee account is inactive"
+    );
     error.statusCode = 400;
     throw error;
   }
@@ -642,7 +688,9 @@ const checkIn = async (user_id) => {
     day,
   });
   if (existingAttendance?.finalizedAt) {
-    const error = new Error("Today's attendance has already been finalized");
+    const error = new Error(
+      "Today's attendance has already been finalized"
+    );
     error.statusCode = 400;
     throw error;
   }
@@ -684,7 +732,7 @@ const checkIn = async (user_id) => {
           sessions: [{ checkInTime }],
         },
       },
-      { returnDocument: "after" },
+      { returnDocument: "after" }
     );
 
     if (!attendance) {
@@ -700,7 +748,9 @@ const checkIn = async (user_id) => {
   }
 
   if (!existingAttendance.checkOutTime) {
-    const error = new Error("Employee is already checked in");
+    const error = new Error(
+      "Employee is already checked in"
+    );
     error.statusCode = 400;
     throw error;
   }
@@ -712,7 +762,8 @@ const checkIn = async (user_id) => {
         {
           checkInTime: existingAttendance.checkInTime,
           checkOutTime: existingAttendance.checkOutTime,
-          totalWorkingSeconds: existingAttendance.totalWorkingSeconds,
+          totalWorkingSeconds:
+            existingAttendance.totalWorkingSeconds,
         },
         { checkInTime },
       ];
@@ -732,16 +783,20 @@ const checkIn = async (user_id) => {
         sessions: { $each: sessionsToAppend },
       },
     },
-    { returnDocument: "after" },
+    { returnDocument: "after" }
   );
 
   if (!attendance) {
-    const error = new Error("Employee is already checked in");
+    const error = new Error(
+      "Employee is already checked in"
+    );
     error.statusCode = 400;
     throw error;
   }
 
-  const data = attendance.toObject ? attendance.toObject() : attendance;
+  const data = attendance.toObject
+    ? attendance.toObject()
+    : attendance;
 
   return {
     ...data,
@@ -759,19 +814,25 @@ const checkOut = async (user_id) => {
   });
 
   if (!attendance) {
-    const error = new Error("No check-in record found for today");
+    const error = new Error(
+      "No check-in record found for today"
+    );
     error.statusCode = 400;
     throw error;
   }
 
   if (attendance.finalizedAt) {
-    const error = new Error("Today's attendance has already been finalized");
+    const error = new Error(
+      "Today's attendance has already been finalized"
+    );
     error.statusCode = 400;
     throw error;
   }
 
   if (attendance.checkOutTime) {
-    const error = new Error("Employee is not currently checked in");
+    const error = new Error(
+      "Employee is not currently checked in"
+    );
     error.statusCode = 400;
     throw error;
   }
@@ -780,19 +841,21 @@ const checkOut = async (user_id) => {
 
   const sessions = attendance.sessions || [];
   const activeSessionIndex = sessions.findIndex(
-    (session) => !session.checkOutTime,
+    (session) => !session.checkOutTime
   );
   const activeCheckInTime =
     activeSessionIndex >= 0
       ? sessions[activeSessionIndex].checkInTime
       : attendance.checkInTime;
 
-  const totalWorkingSeconds = calculateWorkingSeconds(
-    activeCheckInTime,
-    checkOutTime,
-  );
+  const totalWorkingSeconds =
+    calculateWorkingSeconds(
+      activeCheckInTime,
+      checkOutTime
+    );
   const accumulatedWorkingSeconds =
-    (attendance.totalWorkingSeconds || 0) + totalWorkingSeconds;
+    (attendance.totalWorkingSeconds || 0) +
+    totalWorkingSeconds;
 
   const update = {
     checkOutTime,
@@ -801,7 +864,8 @@ const checkOut = async (user_id) => {
 
   if (activeSessionIndex >= 0) {
     sessions[activeSessionIndex].checkOutTime = checkOutTime;
-    sessions[activeSessionIndex].totalWorkingSeconds = totalWorkingSeconds;
+    sessions[activeSessionIndex].totalWorkingSeconds =
+      totalWorkingSeconds;
     update.sessions = sessions;
   } else {
     update.sessions = [
@@ -820,7 +884,7 @@ const checkOut = async (user_id) => {
       ...update,
     },
     permissions,
-    checkOutTime,
+    checkOutTime
   );
   update.attendanceStatus = getSuggestedAttendanceStatus(
     {
@@ -829,35 +893,39 @@ const checkOut = async (user_id) => {
     },
     checkOutTime,
     permissionCredit.approvedPermissionHours,
-    permissionCredit.lateArrivalUncoveredMinutes,
+    permissionCredit.lateArrivalUncoveredMinutes
   );
-  update.requestedPermissionHours = permissionCredit.requestedPermissionHours;
+  update.requestedPermissionHours =
+    permissionCredit.requestedPermissionHours;
   update.approvedPermissionRequestedHours =
     permissionCredit.approvedPermissionRequestedHours;
-  update.approvedPermissionHours = permissionCredit.approvedPermissionHours;
+  update.approvedPermissionHours =
+    permissionCredit.approvedPermissionHours;
   update.totalCreditedWorkingSeconds =
-    accumulatedWorkingSeconds + permissionCredit.approvedPermissionHours * 3600;
+    accumulatedWorkingSeconds +
+    permissionCredit.approvedPermissionHours * 3600;
   update.permissionStatus = permissionCredit.permissionStatus;
-  update.monthlyPermissionUsedHours = await getMonthlyPermissionUsedHours(
-    user_id,
-    day,
-  );
+  update.monthlyPermissionUsedHours =
+    await getMonthlyPermissionUsedHours(user_id, day);
   update.monthlyPermissionRemainingHours = Math.max(
     0,
-    MONTHLY_PERMISSION_LIMIT_HOURS - update.monthlyPermissionUsedHours,
+    MONTHLY_PERMISSION_LIMIT_HOURS - update.monthlyPermissionUsedHours
   );
 
-  const updatedAttendance = await Attendance.findOneAndUpdate(
-    {
-      _id: attendance._id,
-      checkOutTime: null,
-    },
-    { $set: update },
-    { returnDocument: "after" },
-  );
+  const updatedAttendance =
+    await Attendance.findOneAndUpdate(
+      {
+        _id: attendance._id,
+        checkOutTime: null,
+      },
+      { $set: update },
+      { returnDocument: "after" }
+    );
 
   if (!updatedAttendance) {
-    const error = new Error("Employee is not currently checked in");
+    const error = new Error(
+      "Employee is not currently checked in"
+    );
     error.statusCode = 400;
     throw error;
   }
@@ -871,7 +939,9 @@ const formatAttendance = (attendance) => {
     return null;
   }
 
-  const data = attendance.toObject ? attendance.toObject() : attendance;
+  const data = attendance.toObject
+    ? attendance.toObject()
+    : attendance;
   if (
     data.day === getToday() &&
     data.checkInTime &&
@@ -890,7 +960,9 @@ const formatAttendance = (attendance) => {
   }
 
   const sessions = data.sessions || [];
-  const activeSession = sessions.find((session) => !session.checkOutTime);
+  const activeSession = sessions.find(
+    (session) => !session.checkOutTime
+  );
   const activeCheckInTime =
     activeSession?.checkInTime ||
     (!data.checkOutTime ? data.checkInTime : null);
@@ -903,7 +975,7 @@ const formatAttendance = (attendance) => {
       (data.totalWorkingSeconds || 0) +
       calculateWorkingSeconds(
         activeCheckInTime || data.checkInTime,
-        new Date(),
+        new Date()
       );
 
     data.isCheckedIn = true;
@@ -927,9 +999,7 @@ const formatAttendanceWithPermissions = async (attendances) => {
   if (formatted.length === 0) return formatted;
 
   const days = formatted.map((attendance) => attendance.day).sort();
-  const userIds = [
-    ...new Set(formatted.map((attendance) => attendance.user_id)),
-  ];
+  const userIds = [...new Set(formatted.map((attendance) => attendance.user_id))];
   const { start } = getUtcMonthBounds(days[0]);
   const { end } = getUtcMonthBounds(days[days.length - 1]);
   const permissions = await LeaveApply.find({
@@ -944,15 +1014,13 @@ const formatAttendanceWithPermissions = async (attendances) => {
     .select("user_id name employeeId")
     .lean();
   const employeeByUser = new Map(
-    employees.map((employee) => [employee.user_id, employee]),
+    employees.map((employee) => [employee.user_id, employee])
   );
 
   const byUserAndDay = new Map();
   const monthlyUsage = new Map();
   for (const permission of permissions) {
-    const permissionDay = new Date(permission.fromDate)
-      .toISOString()
-      .slice(0, 10);
+    const permissionDay = new Date(permission.fromDate).toISOString().slice(0, 10);
     const permissionMonth = permissionDay.slice(0, 7);
     const key = `${permission.user_id}:${permissionDay}`;
     const dayPermissions = byUserAndDay.get(key) || [];
@@ -963,8 +1031,7 @@ const formatAttendanceWithPermissions = async (attendances) => {
       const monthKey = `${permission.user_id}:${permissionMonth}`;
       monthlyUsage.set(
         monthKey,
-        (monthlyUsage.get(monthKey) || 0) +
-          (Number(permission.totalHours) || 0),
+        (monthlyUsage.get(monthKey) || 0) + (Number(permission.totalHours) || 0)
       );
     }
   }
@@ -976,25 +1043,20 @@ const formatAttendanceWithPermissions = async (attendances) => {
     const permissionCredit = getPermissionCreditInfo(
       attendance,
       requests,
-      asOf,
+      asOf
     );
     const actualWorkingSeconds = Number(attendance.currentWorkingSeconds) || 0;
     let attendanceStatus = attendance.attendanceStatus;
-    if (
-      attendance.checkOutTime &&
-      !attendance.attendanceStatusManuallyCorrected &&
-      !["Approved", "Rejected"].includes(attendance.approvalStatus)
-    ) {
+    if (attendance.checkOutTime &&
+        !attendance.attendanceStatusManuallyCorrected &&
+        !["Approved", "Rejected"].includes(attendance.approvalStatus)) {
       attendanceStatus = getSuggestedAttendanceStatus(
-        attendance,
-        asOf,
-        permissionCredit.approvedPermissionHours,
-        permissionCredit.lateArrivalUncoveredMinutes,
+        attendance, asOf, permissionCredit.approvedPermissionHours,
+        permissionCredit.lateArrivalUncoveredMinutes
       );
     }
     const monthlyPermissionUsedHours =
-      monthlyUsage.get(`${attendance.user_id}:${attendance.day.slice(0, 7)}`) ||
-      0;
+      monthlyUsage.get(`${attendance.user_id}:${attendance.day.slice(0, 7)}`) || 0;
     const employee = employeeByUser.get(attendance.user_id);
 
     return {
@@ -1008,14 +1070,16 @@ const formatAttendanceWithPermissions = async (attendances) => {
       actualWorkingHours: actualWorkingSeconds / 3600,
       ...permissionCredit,
       totalCreditedWorkingSeconds:
-        actualWorkingSeconds + permissionCredit.approvedPermissionHours * 3600,
+        actualWorkingSeconds +
+        permissionCredit.approvedPermissionHours * 3600,
       totalCreditedWorkingHours:
-        actualWorkingSeconds / 3600 + permissionCredit.approvedPermissionHours,
+        actualWorkingSeconds / 3600 +
+        permissionCredit.approvedPermissionHours,
       monthlyPermissionAllowanceHours: MONTHLY_PERMISSION_LIMIT_HOURS,
       monthlyPermissionUsedHours,
       monthlyPermissionRemainingHours: Math.max(
         0,
-        MONTHLY_PERMISSION_LIMIT_HOURS - monthlyPermissionUsedHours,
+        MONTHLY_PERMISSION_LIMIT_HOURS - monthlyPermissionUsedHours
       ),
     };
   });
@@ -1029,11 +1093,19 @@ const formatAttendanceWithPermissions = async (attendances) => {
 // date = "" / not provided  → today's date
 // date = "2026-09-18"       → selected date
 //
-const getDailyAttendance = async (user_id, date) => {
-  const selectedDate = date && date.trim() !== "" ? date.trim() : getToday();
+const getDailyAttendance = async (
+  user_id,
+  date
+) => {
+  const selectedDate =
+    date && date.trim() !== ""
+      ? date.trim()
+      : getToday();
 
   if (!isValidDate(selectedDate)) {
-    const error = new Error("Invalid date. Use YYYY-MM-DD format");
+    const error = new Error(
+      "Invalid date. Use YYYY-MM-DD format"
+    );
     error.statusCode = 400;
     throw error;
   }
@@ -1042,13 +1114,17 @@ const getDailyAttendance = async (user_id, date) => {
     day: selectedDate,
   };
 
-  if (user_id && user_id.trim() !== "") {
+  if (
+    user_id &&
+    user_id.trim() !== ""
+  ) {
     filter.user_id = user_id.trim();
   }
 
-  const attendance = await Attendance.find(filter).sort({
-    employeeId: 1,
-  });
+  const attendance =
+    await Attendance.find(filter).sort({
+      employeeId: 1,
+    });
 
   return formatAttendanceWithPermissions(attendance);
 };
@@ -1061,18 +1137,29 @@ const getDailyAttendance = async (user_id, date) => {
 // date = "" / not provided  → all dates
 // date = "2026-09-18"       → selected date
 //
-const getAttendanceHistory = async (user_id, date) => {
+const getAttendanceHistory = async (
+  user_id,
+  date
+) => {
   const filter = {};
 
-  if (user_id && user_id.trim() !== "") {
+  if (
+    user_id &&
+    user_id.trim() !== ""
+  ) {
     filter.user_id = user_id.trim();
   }
 
-  if (date && date.trim() !== "") {
+  if (
+    date &&
+    date.trim() !== ""
+  ) {
     const selectedDate = date.trim();
 
     if (!isValidDate(selectedDate)) {
-      const error = new Error("Invalid date. Use YYYY-MM-DD format");
+      const error = new Error(
+        "Invalid date. Use YYYY-MM-DD format"
+      );
       error.statusCode = 400;
       throw error;
     }
@@ -1080,247 +1167,146 @@ const getAttendanceHistory = async (user_id, date) => {
     filter.day = selectedDate;
   }
 
-  const attendance = await Attendance.find(filter).sort({
-    day: -1,
-    employeeId: 1,
-  });
+  const attendance =
+    await Attendance.find(filter).sort({
+      day: -1,
+      employeeId: 1,
+    });
 
   return formatAttendanceWithPermissions(attendance);
 };
 
-const getAttendanceExportRows = async (
-  startDate,
-  endDate,
-  leaveType = "ALL",
-) => {
+const getAttendanceExportRows = async (startDate, endDate, leaveType = "ALL") => {
   const rangeStart = new Date(`${startDate}T00:00:00.000Z`);
   const rangeEnd = new Date(`${endDate}T23:59:59.999Z`);
-
   const leaveTypeAliases = {
     CL: ["CL", "Casual Leave"],
     SL: ["SL", "Sick Leave"],
     COMP_OFF: ["COMP_OFF"],
     PERMISSION: ["PERMISSION", "Permission"],
   };
-
   const selectedTypes =
     leaveType === "ALL"
       ? Object.values(leaveTypeAliases).flat()
       : leaveTypeAliases[leaveType];
-
-  if (!selectedTypes) {
-    const error = new Error("Invalid leave type filter");
-    error.statusCode = 400;
-    throw error;
-  }
-
   const [attendance, approvedLeaves] = await Promise.all([
     Attendance.find({
       day: { $gte: startDate, $lte: endDate },
     })
       .sort({ day: 1, employeeId: 1 })
       .lean(),
-
     LeaveApply.find({
       status: "Approved",
       leaveType: { $in: selectedTypes },
-      $or: [
-        {
-          fromDate: { $lte: rangeEnd },
-          toDate: { $gte: rangeStart },
-        },
-        {
-          compOffDate: {
-            $gte: rangeStart,
-            $lte: rangeEnd,
-          },
-        },
-      ],
+      fromDate: { $lte: rangeEnd },
+      $or: [{ toDate: null }, { toDate: { $gte: rangeStart } }],
     })
-      .select("user_id leaveType fromDate toDate totalDays compOffDate")
+      .select("user_id leaveType fromDate toDate totalHours")
       .lean(),
   ]);
-
   const userIds = [
     ...new Set([
       ...attendance.map((record) => record.user_id),
       ...approvedLeaves.map((leave) => leave.user_id),
     ]),
   ];
-
-  const employees = await Employee.find({
-    user_id: { $in: userIds },
-  })
+  const employees = await Employee.find({ user_id: { $in: userIds } })
     .select("user_id name employeeId")
     .lean();
-
   const employeeByUser = new Map(
-    employees.map((employee) => [employee.user_id, employee]),
+    employees.map((employee) => [employee.user_id, employee])
   );
 
-  const summaries = new Map();
-
-  const getSummary = (userId, employeeId = "") => {
-    if (!summaries.has(userId)) {
-      const employee = employeeByUser.get(userId);
-
-      summaries.set(userId, {
-        employeeId: employee?.employeeId || employeeId || "",
-        employeeName: employee?.name || "",
-        totalDays: 0,
-        present: 0,
-        absent: 0,
-        cl: 0,
-        sl: 0,
-        compOff: 0,
-        lop: 0,
+  const rowsByUserAndDay = new Map();
+  const attendanceByUserAndDay = new Map(
+    attendance.map((record) => [`${record.user_id}:${record.day}`, record])
+  );
+  if (leaveType === "ALL") {
+    for (const record of attendance) {
+      rowsByUserAndDay.set(`${record.user_id}:${record.day}`, {
+        userId: record.user_id,
+        employeeId: record.employeeId,
+        date: record.day,
+        attendanceStatus: record.attendanceStatus || "",
+        leaveType: "",
+        permissionHours: 0,
       });
     }
-
-    return summaries.get(userId);
-  };
-
-  // Count only attendance records that actually exist.
-  for (const record of attendance) {
-    const summary = getSummary(record.user_id, record.employeeId);
-
-    summary.totalDays += 1;
-
-    const status = String(record.attendanceStatus || "")
-      .trim()
-      .toLowerCase();
-
-    if (
-      ["present", "late present", "present late", "early departure"].includes(
-        status,
-      )
-    ) {
-      summary.present += 1;
-    } else if (status === "half-day present") {
-      summary.present += 0.5;
-    } else if (status === "absent") {
-      summary.absent += 1;
-    }
   }
 
-  // Count approved leave days separately.
   for (const leave of approvedLeaves) {
-    if (!leave.user_id) continue;
+    if (!leave.fromDate || !leave.user_id) continue;
 
-    const summary = getSummary(leave.user_id);
-
-    const rawType = String(leave.leaveType || "")
-      .trim()
-      .toUpperCase();
-
-    let targetColumn = null;
-
-    if (["CL", "CASUAL LEAVE"].includes(rawType)) {
-      targetColumn = "cl";
-    } else if (["SL", "SICK LEAVE"].includes(rawType)) {
-      targetColumn = "sl";
-    } else if (rawType === "COMP_OFF") {
-      targetColumn = "compOff";
-    }
-
-    // Permission is not counted as a leave day.
-    if (!targetColumn) continue;
-
-    const isCompOff = targetColumn === "compOff";
-
-    const leaveStart =
-      isCompOff && leave.compOffDate
-        ? new Date(leave.compOffDate)
-        : new Date(leave.fromDate);
-
-    const leaveEnd =
-      isCompOff && leave.compOffDate
-        ? new Date(leave.compOffDate)
-        : new Date(leave.toDate || leave.fromDate);
-
-    if (
-      Number.isNaN(leaveStart.getTime()) ||
-      Number.isNaN(leaveEnd.getTime())
-    ) {
-      continue;
-    }
-
-    const firstDay = new Date(
-      Math.max(
-        Date.UTC(
-          leaveStart.getUTCFullYear(),
-          leaveStart.getUTCMonth(),
-          leaveStart.getUTCDate(),
-        ),
-        rangeStart.getTime(),
-      ),
-    );
-
-    const lastDay = new Date(
-      Math.min(
-        Date.UTC(
-          leaveEnd.getUTCFullYear(),
-          leaveEnd.getUTCMonth(),
-          leaveEnd.getUTCDate(),
-          23,
-          59,
-          59,
-          999,
-        ),
-        rangeEnd.getTime(),
-      ),
-    );
-
+    const leaveStart = new Date(leave.fromDate).toISOString().slice(0, 10);
+    const leaveEnd = leave.toDate
+      ? new Date(leave.toDate).toISOString().slice(0, 10)
+      : leaveStart;
+    const firstDay = leaveStart < startDate ? startDate : leaveStart;
+    const lastDay = leaveEnd > endDate ? endDate : leaveEnd;
     if (firstDay > lastDay) continue;
 
-    const totalCalendarDays =
-      Math.floor(
-        (Date.UTC(
-          leaveEnd.getUTCFullYear(),
-          leaveEnd.getUTCMonth(),
-          leaveEnd.getUTCDate(),
-        ) -
-          Date.UTC(
-            leaveStart.getUTCFullYear(),
-            leaveStart.getUTCMonth(),
-            leaveStart.getUTCDate(),
-          )) /
-          86400000,
-      ) + 1;
+    const rawLeaveType = String(leave.leaveType || "").toUpperCase();
+    const normalizedLeaveType =
+      rawLeaveType === "CL" || rawLeaveType === "CASUAL LEAVE"
+        ? "Casual Leave"
+        : rawLeaveType === "SL" || rawLeaveType === "SICK LEAVE"
+          ? "Sick Leave"
+          : rawLeaveType === "COMP_OFF"
+            ? "Compensatory Off"
+            : rawLeaveType === "PERMISSION"
+              ? "Permission"
+              : "";
+    if (!normalizedLeaveType) continue;
 
-    const overlappingDays =
-      Math.floor(
-        (Date.UTC(
-          lastDay.getUTCFullYear(),
-          lastDay.getUTCMonth(),
-          lastDay.getUTCDate(),
-        ) -
-          Date.UTC(
-            firstDay.getUTCFullYear(),
-            firstDay.getUTCMonth(),
-            firstDay.getUTCDate(),
-          )) /
-          86400000,
-      ) + 1;
+    const cursor = new Date(`${firstDay}T00:00:00.000Z`);
+    const lastDate = new Date(`${lastDay}T00:00:00.000Z`);
+    while (cursor <= lastDate) {
+      const date = cursor.toISOString().slice(0, 10);
+      const key = `${leave.user_id}:${date}`;
+      const attendanceRecord = attendanceByUserAndDay.get(key);
+      const row = rowsByUserAndDay.get(key) || {
+        userId: leave.user_id,
+        employeeId: attendanceRecord?.employeeId || "",
+        date,
+        attendanceStatus:
+          attendanceRecord?.attendanceStatus ||
+          (normalizedLeaveType === "Permission" ? "Permission" : "On Leave"),
+        leaveType: "",
+        permissionHours: 0,
+      };
 
-    const requestedDays =
-      Number(leave.totalDays) > 0 ? Number(leave.totalDays) : totalCalendarDays;
+      const leaveTypes = new Set(
+        row.leaveType ? row.leaveType.split(", ") : []
+      );
+      leaveTypes.add(normalizedLeaveType);
+      row.leaveType = [...leaveTypes].join(", ");
+      if (normalizedLeaveType === "Permission") {
+        row.permissionHours += Number(leave.totalHours) || 0;
+      }
 
-    const daysToCount =
-      overlappingDays === totalCalendarDays
-        ? requestedDays
-        : requestedDays * (overlappingDays / totalCalendarDays);
-
-    summary[targetColumn] += daysToCount;
+      rowsByUserAndDay.set(key, row);
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
   }
 
-  return [...summaries.values()]
-    .map((summary) => ({
-      ...summary,
-      totalLeaveDays: summary.cl + summary.sl + summary.compOff,
-      lop: 0,
-    }))
-    .sort((a, b) => a.employeeId.localeCompare(b.employeeId));
+  return [...rowsByUserAndDay.values()]
+    .map((row) => {
+      const employee = employeeByUser.get(row.userId);
+      return {
+        employeeId: row.employeeId || employee?.employeeId || "",
+        employeeName: employee?.name || "",
+        date: row.date,
+        attendanceStatus: row.attendanceStatus,
+        leaveType: row.leaveType,
+        permissionDuration:
+          row.permissionHours > 0 ? `${row.permissionHours} hours` : "",
+      };
+    })
+    .sort(
+      (left, right) =>
+        left.date.localeCompare(right.date) ||
+        left.employeeId.localeCompare(right.employeeId)
+    );
 };
 
 const getAttendanceApprovals = async () => {
@@ -1333,7 +1319,11 @@ const getAttendanceApprovals = async () => {
     .lean();
 };
 
-const reviewAttendance = async (attendanceId, decision, reviewerId) => {
+const reviewAttendance = async (
+  attendanceId,
+  decision,
+  reviewerId
+) => {
   if (!["Approved", "Rejected"].includes(decision)) {
     const error = new Error("Decision must be Approved or Rejected");
     error.statusCode = 400;
@@ -1349,7 +1339,7 @@ const reviewAttendance = async (attendanceId, decision, reviewerId) => {
 
   if (!attendance) {
     const error = new Error(
-      "Pending attendance was not found or has already been reviewed",
+      "Pending attendance was not found or has already been reviewed"
     );
     error.statusCode = 404;
     throw error;
@@ -1357,7 +1347,9 @@ const reviewAttendance = async (attendanceId, decision, reviewerId) => {
 
   const nextStatus =
     decision === "Approved" &&
-    ["Late Present", "Present Late"].includes(attendance.attendanceStatus)
+    ["Late Present", "Present Late"].includes(
+      attendance.attendanceStatus
+    )
       ? "Present"
       : attendance.attendanceStatus;
 
@@ -1376,14 +1368,22 @@ const reviewAttendance = async (attendanceId, decision, reviewerId) => {
 //
 // user_id is received through payload
 //
-const getEmployeeAttendance = async (user_id, date) => {
+const getEmployeeAttendance = async (
+  user_id,
+  date
+) => {
   if (!user_id || user_id.trim() === "") {
-    const error = new Error("User ID is required");
+    const error = new Error(
+      "User ID is required"
+    );
     error.statusCode = 400;
     throw error;
   }
 
-  return getAttendanceHistory(user_id.trim(), date);
+  return getAttendanceHistory(
+    user_id.trim(),
+    date
+  );
 };
 
 const correctAttendanceStatus = async (
@@ -1392,7 +1392,7 @@ const correctAttendanceStatus = async (
   currentStatus,
   newStatus,
   reason,
-  hrUserId,
+  hrUserId
 ) => {
   const cleanUserId = typeof user_id === "string" ? user_id.trim() : "";
   const cleanDay = typeof day === "string" ? day.trim() : "";
@@ -1411,19 +1411,12 @@ const correctAttendanceStatus = async (
   }
 
   const normalize = (value) => {
-    const key = String(value ?? "")
-      .trim()
-      .toLowerCase();
-    return (
-      {
-        present: "Present",
-        absent: "Absent",
-        pending: "Pending",
-        "half-day present": "Half-Day Present",
-        "late present": "Late Present",
-        "present late": "Late Present",
-      }[key] || key
-    );
+    const key = String(value ?? "").trim().toLowerCase();
+    return ({
+      present: "Present", absent: "Absent", pending: "Pending",
+      "half-day present": "Half-Day Present",
+      "late present": "Late Present", "present late": "Late Present",
+    })[key] || key;
   };
   const allowedCorrections = {
     Absent: ["Present"],
@@ -1434,44 +1427,28 @@ const correctAttendanceStatus = async (
   };
   const expected = normalize(currentStatus);
   const target = normalize(newStatus);
-  if (
-    !allowedCorrections[expected] ||
-    (expected !== target && !allowedCorrections[expected].includes(target))
-  ) {
+  if (!allowedCorrections[expected] ||
+      (expected !== target && !allowedCorrections[expected].includes(target))) {
     const error = new Error("Invalid attendance status correction");
     error.statusCode = 400;
     throw error;
   }
-  const existing = await Attendance.findOne({
-    user_id: cleanUserId,
-    day: cleanDay,
-  }).lean();
+  const existing = await Attendance.findOne({ user_id: cleanUserId, day: cleanDay }).lean();
   if (!existing) {
-    const error = new Error(
-      "Attendance record was not found for this employee and date",
-    );
+    const error = new Error("Attendance record was not found for this employee and date");
     error.statusCode = 404;
     throw error;
   }
   const stored = existing.attendanceStatus;
-  const [formatted] = await formatAttendanceWithPermissions([
-    { ...existing, attendanceStatus: stored ?? "Pending" },
-  ]);
-  if (
-    expected !== normalize(stored ?? "Pending") &&
-    expected !== normalize(formatted.attendanceStatus)
-  ) {
-    const error = new Error(
-      "Attendance status has changed. Refresh and try again.",
-    );
+  const [formatted] = await formatAttendanceWithPermissions([{ ...existing, attendanceStatus: stored ?? "Pending" }]);
+  if (expected !== normalize(stored ?? "Pending") && expected !== normalize(formatted.attendanceStatus)) {
+    const error = new Error("Attendance status has changed. Refresh and try again.");
     error.statusCode = 409;
     throw error;
   }
   if (expected === target && normalize(stored) === target) return existing;
   if (!cleanReason || cleanReason.length > 1000) {
-    const error = new Error(
-      "A correction reason of 1 to 1000 characters is required",
-    );
+    const error = new Error("A correction reason of 1 to 1000 characters is required");
     error.statusCode = 400;
     throw error;
   }
@@ -1479,32 +1456,19 @@ const correctAttendanceStatus = async (
     {
       _id: existing._id,
       attendanceStatus: stored === undefined ? { $exists: false } : stored,
-      updatedAt:
-        existing.updatedAt === undefined
-          ? { $exists: false }
-          : existing.updatedAt,
+      updatedAt: existing.updatedAt === undefined ? { $exists: false } : existing.updatedAt,
     },
     {
-      $set: {
-        attendanceStatus: target,
-        attendanceStatusManuallyCorrected: true,
-      },
-      $push: {
-        attendanceCorrections: {
-          hrUserId,
-          previousStatus: stored ?? "Pending",
-          newStatus: target,
-          reason: cleanReason,
-          modifiedAt: new Date(),
-        },
-      },
+      $set: { attendanceStatus: target, attendanceStatusManuallyCorrected: true },
+      $push: { attendanceCorrections: {
+        hrUserId, previousStatus: stored ?? "Pending", newStatus: target,
+        reason: cleanReason, modifiedAt: new Date(),
+      } },
     },
-    { new: true, runValidators: true },
+    { new: true, runValidators: true }
   );
   if (attendance) return attendance;
-  const error = new Error(
-    "Attendance changed during correction. Refresh and try again.",
-  );
+  const error = new Error("Attendance changed during correction. Refresh and try again.");
   error.statusCode = 409;
   throw error;
 };
@@ -1517,7 +1481,7 @@ const getMyAttendanceStatus = async (user_id) => {
     day: selectedDate,
   })
     .select(
-      "user_id employeeId email day checkInTime checkOutTime totalWorkingSeconds sessions attendanceStatus",
+      "user_id employeeId email day checkInTime checkOutTime totalWorkingSeconds sessions attendanceStatus"
     )
     .lean();
 
