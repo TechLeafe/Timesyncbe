@@ -6,9 +6,7 @@ const Leave = require("../leaves/leave.model");
 const LeaveApply = require("../leaveApply/leaveApply.model");
 const Holiday = require("../holidays/holiday.model");
 
-const {
-  getCompOffEarnedDates,
-} = require("../leaveApply/leaveApply.service");
+const { getCompOffEarnedDates } = require("../leaveApply/leaveApply.service");
 
 // ==================================================
 // HELPER FUNCTIONS
@@ -22,17 +20,11 @@ const getToday = () => {
     day: "2-digit",
   }).formatToParts(new Date());
 
-  const year = parts.find(
-    (part) => part.type === "year"
-  ).value;
+  const year = parts.find((part) => part.type === "year").value;
 
-  const month = parts.find(
-    (part) => part.type === "month"
-  ).value;
+  const month = parts.find((part) => part.type === "month").value;
 
-  const day = parts.find(
-    (part) => part.type === "day"
-  ).value;
+  const day = parts.find((part) => part.type === "day").value;
 
   return `${year}-${month}-${day}`;
 };
@@ -48,17 +40,13 @@ const getSelectedDate = (date) => {
     typeof selectedDate !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
   ) {
-    const error = new Error(
-      "Invalid date format. Use YYYY-MM-DD"
-    );
+    const error = new Error("Invalid date format. Use YYYY-MM-DD");
 
     error.statusCode = 400;
     throw error;
   }
 
-  const parsedDate = new Date(
-    `${selectedDate}T00:00:00Z`
-  );
+  const parsedDate = new Date(`${selectedDate}T00:00:00Z`);
 
   if (
     Number.isNaN(parsedDate.getTime()) ||
@@ -80,9 +68,7 @@ const getSelectedDate = (date) => {
 const getBusinessYear = (date) => {
   const [year, month] = date.split("-").map(Number);
 
-  return month >= 4
-    ? `${year}-${year + 1}`
-    : `${year - 1}-${year}`;
+  return month >= 4 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
 };
 
 // ==================================================
@@ -92,9 +78,7 @@ const getBusinessYear = (date) => {
 const safeNumber = (value) => {
   const number = Number(value);
 
-  return Number.isFinite(number)
-    ? Math.max(0, number)
-    : 0;
+  return Number.isFinite(number) ? Math.max(0, number) : 0;
 };
 
 // ==================================================
@@ -102,15 +86,11 @@ const safeNumber = (value) => {
 // ==================================================
 
 const getWorkingHours = (seconds) => {
-  const totalSeconds = Math.floor(
-    safeNumber(seconds)
-  );
+  const totalSeconds = Math.floor(safeNumber(seconds));
 
   const hours = Math.floor(totalSeconds / 3600);
 
-  const minutes = Math.floor(
-    (totalSeconds % 3600) / 60
-  );
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
 
   const remainingSeconds = totalSeconds % 60;
 
@@ -150,24 +130,17 @@ const getEmployeeTeamName = async (teamValue) => {
   }
 
   // Already populated team object
-  if (
-    typeof teamValue === "object" &&
-    typeof teamValue.name === "string"
-  ) {
+  if (typeof teamValue === "object" && typeof teamValue.name === "string") {
     return teamValue.name;
   }
 
   const value = String(teamValue).trim();
 
   // Check whether team value is a valid ObjectId
-  const isObjectId = /^[a-fA-F0-9]{24}$/.test(
-    value
-  );
+  const isObjectId = /^[a-fA-F0-9]{24}$/.test(value);
 
   if (isObjectId) {
-    const team = await Team.findById(value)
-      .select("name")
-      .lean();
+    const team = await Team.findById(value).select("name").lean();
 
     return team?.name || "";
   }
@@ -186,24 +159,17 @@ const getActiveCheckInTime = (attendance) => {
     return null;
   }
 
-  const sessions = Array.isArray(
-    attendance.sessions
-  )
+  const sessions = Array.isArray(attendance.sessions)
     ? attendance.sessions
     : [];
 
   const activeSession = sessions.find(
-    (session) =>
-      session &&
-      session.checkInTime &&
-      !session.checkOutTime
+    (session) => session && session.checkInTime && !session.checkOutTime,
   );
 
   return (
     activeSession?.checkInTime ||
-    (!attendance.checkOutTime
-      ? attendance.checkInTime
-      : null) ||
+    (!attendance.checkOutTime ? attendance.checkInTime : null) ||
     null
   );
 };
@@ -217,28 +183,21 @@ const getCurrentWorkingSeconds = (attendance) => {
     return 0;
   }
 
-  let workingSeconds = safeNumber(
-    attendance.totalWorkingSeconds
-  );
+  let workingSeconds = safeNumber(attendance.totalWorkingSeconds);
 
-  const activeCheckInTime =
-    getActiveCheckInTime(attendance);
+  const activeCheckInTime = getActiveCheckInTime(attendance);
 
   if (
     activeCheckInTime &&
     !attendance.checkOutTime &&
     attendance.day === getToday()
   ) {
-    const checkInTimestamp = new Date(
-      activeCheckInTime
-    ).getTime();
+    const checkInTimestamp = new Date(activeCheckInTime).getTime();
 
     if (Number.isFinite(checkInTimestamp)) {
       const elapsedSeconds = Math.max(
         0,
-        Math.floor(
-          (Date.now() - checkInTimestamp) / 1000
-        )
+        Math.floor((Date.now() - checkInTimestamp) / 1000),
       );
 
       workingSeconds += elapsedSeconds;
@@ -252,31 +211,65 @@ const getCurrentWorkingSeconds = (attendance) => {
 // ADMIN & HR DASHBOARD
 // ==================================================
 
-const getAdminDashboard = async (date) => {
+const getAdminDashboard = async (date, loggedInUserMongoId) => {
   const selectedDate = getSelectedDate(date);
 
-  const businessYear =
-    getBusinessYear(selectedDate);
+  const businessYear = getBusinessYear(selectedDate);
+
+  // LOGGED-IN HR / ADMIN ATTENDANCE
+  const loggedInEmployee = await Employee.findById(loggedInUserMongoId)
+    .select("user_id")
+    .lean();
+
+  let todaysAttendance = {
+    isCheckedIn: false,
+    isCheckedOut: false,
+    status: "Not Checked In",
+  };
+
+  if (loggedInEmployee?.user_id) {
+    const attendance = await Attendance.findOne({
+      user_id: loggedInEmployee.user_id,
+      day: selectedDate,
+    }).lean();
+
+    if (attendance) {
+      const activeCheckInTime = getActiveCheckInTime(attendance);
+
+      const isCheckedIn = Boolean(activeCheckInTime);
+
+      const isCheckedOut = Boolean(
+        attendance.checkOutTime && !activeCheckInTime,
+      );
+
+      todaysAttendance = {
+        isCheckedIn,
+        isCheckedOut,
+        status: isCheckedIn
+          ? "Checked In"
+          : isCheckedOut
+            ? "Checked Out"
+            : "Not Checked In",
+      };
+    }
+  }
 
   // --------------------------------------------------
   // EMPLOYEE STATISTICS
   // --------------------------------------------------
 
-  const [
-    totalEmployees,
-    activeEmployees,
-    inactiveEmployees,
-  ] = await Promise.all([
-    Employee.countDocuments(),
+  const [totalEmployees, activeEmployees, inactiveEmployees] =
+    await Promise.all([
+      Employee.countDocuments(),
 
-    Employee.countDocuments({
-      status: "Active",
-    }),
+      Employee.countDocuments({
+        status: "Active",
+      }),
 
-    Employee.countDocuments({
-      status: "Inactive",
-    }),
-  ]);
+      Employee.countDocuments({
+        status: "Inactive",
+      }),
+    ]);
 
   // --------------------------------------------------
   // TODAY ATTENDANCE
@@ -292,49 +285,36 @@ const getAdminDashboard = async (date) => {
   const presentToday = todayAttendance.length;
 
   const checkedIn = todayAttendance.filter(
-    (attendance) =>
-      attendance.checkInTime &&
-      !attendance.checkOutTime
+    (attendance) => attendance.checkInTime && !attendance.checkOutTime,
   ).length;
 
   const checkedOut = todayAttendance.filter(
-    (attendance) => attendance.checkOutTime
+    (attendance) => attendance.checkOutTime,
   ).length;
 
   const currentlyWorking = checkedIn;
 
-  const notCheckedIn = Math.max(
-    totalEmployees - presentToday,
-    0
-  );
+  const notCheckedIn = Math.max(totalEmployees - presentToday, 0);
 
   // --------------------------------------------------
   // FORMAT ATTENDANCE
   // --------------------------------------------------
 
-  const formattedAttendance =
-    todayAttendance.map((attendance) => {
-      const workingSeconds =
-        getCurrentWorkingSeconds(attendance);
+  const formattedAttendance = todayAttendance.map((attendance) => {
+    const workingSeconds = getCurrentWorkingSeconds(attendance);
 
-      return {
-        ...attendance,
+    return {
+      ...attendance,
 
-        workingHours: getWorkingHours(
-          workingSeconds
-        ),
-      };
-    });
+      workingHours: getWorkingHours(workingSeconds),
+    };
+  });
 
   // --------------------------------------------------
   // LEAVE STATISTICS
   // --------------------------------------------------
 
-  const [
-    pendingLeaves,
-    approvedLeaves,
-    rejectedLeaves,
-  ] = await Promise.all([
+  const [pendingLeaves, approvedLeaves, rejectedLeaves] = await Promise.all([
     LeaveApply.countDocuments({
       status: "Pending",
     }),
@@ -352,34 +332,30 @@ const getAdminDashboard = async (date) => {
   // LEAVE TYPE COUNTS
   // --------------------------------------------------
 
-  const [
-    casualLeaveCount,
-    sickLeaveCount,
-    compOffCount,
-    permissionCount,
-  ] = await Promise.all([
-    LeaveApply.countDocuments({
-      leaveType: "CL",
-      status: "Approved",
-    }),
+  const [casualLeaveCount, sickLeaveCount, compOffCount, permissionCount] =
+    await Promise.all([
+      LeaveApply.countDocuments({
+        leaveType: "CL",
+        status: "Approved",
+      }),
 
-    LeaveApply.countDocuments({
-      leaveType: "SL",
-      status: "Approved",
-    }),
+      LeaveApply.countDocuments({
+        leaveType: "SL",
+        status: "Approved",
+      }),
 
-    LeaveApply.countDocuments({
-      leaveType: "COMP_OFF",
-      status: "Approved",
-    }),
+      LeaveApply.countDocuments({
+        leaveType: "COMP_OFF",
+        status: "Approved",
+      }),
 
-    LeaveApply.countDocuments({
-      leaveType: {
-        $in: ["PERMISSION", "Permission"],
-      },
-      status: "Approved",
-    }),
-  ]);
+      LeaveApply.countDocuments({
+        leaveType: {
+          $in: ["PERMISSION", "Permission"],
+        },
+        status: "Approved",
+      }),
+    ]);
 
   const leaveTypeCounts = {
     CL: casualLeaveCount,
@@ -392,12 +368,11 @@ const getAdminDashboard = async (date) => {
   // RECENT LEAVE REQUESTS
   // --------------------------------------------------
 
-  const recentLeaveRequests =
-    await LeaveApply.find({})
-      .sort({ createdAt: -1 })
-      .limit(10)
-      .select("-__v")
-      .lean();
+  const recentLeaveRequests = await LeaveApply.find({})
+    .sort({ createdAt: -1 })
+    .limit(10)
+    .select("-__v")
+    .lean();
 
   // --------------------------------------------------
   // HOLIDAYS
@@ -417,6 +392,9 @@ const getAdminDashboard = async (date) => {
 
   return {
     selectedDate,
+
+    // Logged-in HR/Admin attendance status
+    todaysAttendance,
 
     employeeStatistics: {
       totalEmployees,
@@ -455,9 +433,11 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
   const selectedDate = getSelectedDate(date);
   const businessYear = getBusinessYear(selectedDate);
 
-  if (typeof employeeMongoId !== "string" ||
-      !/^[a-fA-F0-9]{24}$/.test(employeeMongoId) ||
-      !mongoose.isValidObjectId(employeeMongoId)) {
+  if (
+    typeof employeeMongoId !== "string" ||
+    !/^[a-fA-F0-9]{24}$/.test(employeeMongoId) ||
+    !mongoose.isValidObjectId(employeeMongoId)
+  ) {
     const error = new Error("Invalid employee ID. Please login again");
     error.statusCode = 401;
     throw error;
@@ -487,9 +467,7 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
   }
 
   // Safely resolve team name
-  const teamName = await getEmployeeTeamName(
-    employee.team
-  );
+  const teamName = await getEmployeeTeamName(employee.team);
 
   // --------------------------------------------------
   // TODAY ATTENDANCE
@@ -515,27 +493,20 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
   };
 
   if (attendance) {
-    const workingSeconds =
-      getCurrentWorkingSeconds(attendance);
+    const workingSeconds = getCurrentWorkingSeconds(attendance);
 
-    const activeCheckInTime =
-      getActiveCheckInTime(attendance);
+    const activeCheckInTime = getActiveCheckInTime(attendance);
 
     const isCheckedIn = Boolean(
-      attendance.checkInTime &&
-      !attendance.checkOutTime
+      attendance.checkInTime && !attendance.checkOutTime,
     );
 
-    const isCheckedOut = Boolean(
-      attendance.checkOutTime
-    );
+    const isCheckedOut = Boolean(attendance.checkOutTime);
 
     todayAttendance = {
-      checkInTime:
-        attendance.checkInTime || null,
+      checkInTime: attendance.checkInTime || null,
 
-      checkOutTime:
-        attendance.checkOutTime || null,
+      checkOutTime: attendance.checkOutTime || null,
 
       activeCheckInTime,
 
@@ -543,21 +514,17 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
 
       isCheckedOut,
 
-      totalWorkingSeconds: safeNumber(
-        attendance.totalWorkingSeconds
-      ),
+      totalWorkingSeconds: safeNumber(attendance.totalWorkingSeconds),
 
       currentWorkingSeconds: workingSeconds,
 
-      workingHours: getWorkingHours(
-        workingSeconds
-      ),
+      workingHours: getWorkingHours(workingSeconds),
 
       status: isCheckedOut
         ? "Checked Out"
         : isCheckedIn
-        ? "Checked In"
-        : "Not Checked In",
+          ? "Checked In"
+          : "Not Checked In",
     };
   }
 
@@ -580,9 +547,7 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
     businessYear,
     status: "Approved",
   })
-    .select(
-      "leaveType totalDays totalHours fromDate"
-    )
+    .select("leaveType totalDays totalHours fromDate")
     .lean();
 
   let usedCL = 0;
@@ -610,17 +575,10 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
 
       case "PERMISSION":
       case "Permission": {
-        const leaveDate = getDateKey(
-          leave.fromDate
-        );
+        const leaveDate = getDateKey(leave.fromDate);
 
-        if (
-          leaveDate &&
-          leaveDate.slice(0, 7) === selectedMonth
-        ) {
-          usedPermissions += safeNumber(
-            leave.totalHours
-          );
+        if (leaveDate && leaveDate.slice(0, 7) === selectedMonth) {
+          usedPermissions += safeNumber(leave.totalHours);
         }
 
         break;
@@ -635,41 +593,28 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
   // LEAVE ALLOCATION
   // --------------------------------------------------
 
-  const casualAllocated = safeNumber(
-    leavePolicy?.casualLeave
-  );
+  const casualAllocated = safeNumber(leavePolicy?.casualLeave);
 
-  const sickAllocated = safeNumber(
-    leavePolicy?.sickLeave
-  );
+  const sickAllocated = safeNumber(leavePolicy?.sickLeave);
 
   // --------------------------------------------------
   // COMPENSATORY OFF ALLOCATION
   // --------------------------------------------------
 
-  if (
-    typeof getCompOffEarnedDates !== "function"
-  ) {
+  if (typeof getCompOffEarnedDates !== "function") {
     throw new Error(
-      "getCompOffEarnedDates is not exported from leaveApply.service.js"
+      "getCompOffEarnedDates is not exported from leaveApply.service.js",
     );
   }
 
-  const earnedCompOffDates =
-    await getCompOffEarnedDates(
-      userId,
-      businessYear
-    );
+  const earnedCompOffDates = await getCompOffEarnedDates(userId, businessYear);
 
   if (!Array.isArray(earnedCompOffDates)) {
-    throw new Error(
-      "Invalid earned compensatory off dates"
-    );
+    throw new Error("Invalid earned compensatory off dates");
   }
 
   const compOffAllocated =
-    safeNumber(leavePolicy?.compensatoryOff) +
-    earnedCompOffDates.length;
+    safeNumber(leavePolicy?.compensatoryOff) + earnedCompOffDates.length;
 
   // Monthly permission allowance: 4 hours
   const permissionAllocated = 4;
@@ -678,11 +623,7 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
   // LEAVE REQUEST SUMMARY
   // --------------------------------------------------
 
-  const [
-    pending,
-    approved,
-    rejected,
-  ] = await Promise.all([
+  const [pending, approved, rejected] = await Promise.all([
     LeaveApply.countDocuments({
       user_id: userId,
       status: "Pending",
@@ -711,19 +652,15 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
     .select("-__v")
     .lean();
 
-  const formattedAttendanceHistory =
-    attendanceHistory.map((item) => {
-      const workingSeconds =
-        getCurrentWorkingSeconds(item);
+  const formattedAttendanceHistory = attendanceHistory.map((item) => {
+    const workingSeconds = getCurrentWorkingSeconds(item);
 
-      return {
-        ...item,
+    return {
+      ...item,
 
-        workingHours: getWorkingHours(
-          workingSeconds
-        ),
-      };
-    });
+      workingHours: getWorkingHours(workingSeconds),
+    };
+  });
 
   // --------------------------------------------------
   // LEAVE HISTORY
@@ -769,7 +706,7 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
 
     selectedDate,
 
-    todayAttendance,
+    todaysAttendance: formattedAttendance,
 
     leaveBalance: {
       casualLeave: {
@@ -777,10 +714,7 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
 
         used: usedCL,
 
-        available: Math.max(
-          casualAllocated - usedCL,
-          0
-        ),
+        available: Math.max(casualAllocated - usedCL, 0),
       },
 
       sickLeave: {
@@ -788,10 +722,7 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
 
         used: usedSL,
 
-        available: Math.max(
-          sickAllocated - usedSL,
-          0
-        ),
+        available: Math.max(sickAllocated - usedSL, 0),
       },
 
       compensatoryOff: {
@@ -799,10 +730,7 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
 
         used: usedCompOff,
 
-        available: Math.max(
-          compOffAllocated - usedCompOff,
-          0
-        ),
+        available: Math.max(compOffAllocated - usedCompOff, 0),
       },
 
       permissions: {
@@ -810,10 +738,7 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
 
         used: usedPermissions,
 
-        available: Math.max(
-          permissionAllocated - usedPermissions,
-          0
-        ),
+        available: Math.max(permissionAllocated - usedPermissions, 0),
       },
     },
 

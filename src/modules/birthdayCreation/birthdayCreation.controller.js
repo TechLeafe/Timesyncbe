@@ -14,10 +14,7 @@ const handleError = (res, error) => {
     });
   }
 
-  if (
-    error.name === "ValidationError" ||
-    error.name === "CastError"
-  ) {
+  if (error.name === "ValidationError" || error.name === "CastError") {
     return res.status(400).json({
       success: false,
       message: error.message,
@@ -49,10 +46,7 @@ const validateBirthday = (body) => {
 
   const date = new Date(dob);
 
-  if (
-    Number.isNaN(date.getTime()) ||
-    date.toISOString().slice(0, 10) !== dob
-  ) {
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dob) {
     return "Invalid date of birth";
   }
 
@@ -157,14 +151,11 @@ exports.update = async (req, res) => {
       });
     }
 
-    const birthday = await service.updateBirthday(
-      employeeId,
-      {
-        employeeName: req.body.employeeName.trim(),
-        employeeId: req.body.employeeId.trim(),
-        dob: new Date(req.body.dob),
-      }
-    );
+    const birthday = await service.updateBirthday(employeeId, {
+      employeeName: req.body.employeeName.trim(),
+      employeeId: req.body.employeeId.trim(),
+      dob: new Date(req.body.dob),
+    });
 
     if (!birthday) {
       return res.status(404).json({
@@ -215,8 +206,6 @@ exports.remove = async (req, res) => {
 
 exports.upcoming = async (req, res) => {
   try {
-    console.log("Upcoming Birthday API Called");
-
     const birthdays = await service.getAllBirthdays();
 
     // Current date in Indian timezone
@@ -233,30 +222,19 @@ exports.upcoming = async (req, res) => {
     const currentYear = getPart("year");
 
     const today = new Date(
-      Date.UTC(
-        currentYear,
-        getPart("month") - 1,
-        getPart("day")
-      )
+      Date.UTC(currentYear, getPart("month") - 1, getPart("day")),
     );
 
     // Handle February 29 in non-leap years
     const getBirthdayDate = (year, month, day) => {
-      const lastDay = new Date(
-        Date.UTC(year, month + 1, 0)
-      ).getUTCDate();
+      const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 
-      return new Date(
-        Date.UTC(year, month, Math.min(day, lastDay))
-      );
+      return new Date(Date.UTC(year, month, Math.min(day, lastDay)));
     };
 
     const upcomingBirthdays = birthdays
       .filter((employee) => {
-        return (
-          employee.dob &&
-          !Number.isNaN(new Date(employee.dob).getTime())
-        );
+        return employee.dob && !Number.isNaN(new Date(employee.dob).getTime());
       })
       .map((employee) => {
         const dob = new Date(employee.dob);
@@ -264,24 +242,15 @@ exports.upcoming = async (req, res) => {
         const month = dob.getUTCMonth();
         const day = dob.getUTCDate();
 
-        let nextBirthday = getBirthdayDate(
-          currentYear,
-          month,
-          day
-        );
+        let nextBirthday = getBirthdayDate(currentYear, month, day);
 
         // Birthday already completed this year
         if (nextBirthday < today) {
-          nextBirthday = getBirthdayDate(
-            currentYear + 1,
-            month,
-            day
-          );
+          nextBirthday = getBirthdayDate(currentYear + 1, month, day);
         }
 
         const daysRemaining = Math.round(
-          (nextBirthday.getTime() - today.getTime()) /
-            86400000
+          (nextBirthday.getTime() - today.getTime()) / 86400000,
         );
 
         return {
@@ -289,16 +258,13 @@ exports.upcoming = async (req, res) => {
           employeeName: employee.employeeName,
           employeeId: employee.employeeId,
 
-          birthday: nextBirthday
-            .toISOString()
-            .slice(0, 10),
+          birthday: nextBirthday.toISOString().slice(0, 10),
 
-          formattedBirthday:
-            nextBirthday.toLocaleDateString("en-US", {
-              month: "short",
-              day: "2-digit",
-              timeZone: "UTC",
-            }),
+          formattedBirthday: nextBirthday.toLocaleDateString("en-US", {
+            month: "short",
+            day: "2-digit",
+            timeZone: "UTC",
+          }),
 
           daysRemaining,
           isToday: daysRemaining === 0,
@@ -312,7 +278,6 @@ exports.upcoming = async (req, res) => {
       count: upcomingBirthdays.length,
       data: upcomingBirthdays,
     });
-
   } catch (error) {
     return handleError(res, error);
   }
