@@ -706,7 +706,7 @@ const getEmployeeDashboard = async (employeeMongoId, date) => {
 
     selectedDate,
 
-    todaysAttendance: formattedAttendance,
+    todaysAttendance: todayAttendance,
 
     leaveBalance: {
       casualLeave: {
