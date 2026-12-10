@@ -1,4 +1,3 @@
-
 const dashboardService = require("./dashboard.service");
 const validateDashboard = require("./dashboard.validation");
 
@@ -26,10 +25,10 @@ const getAdminDashboard = async (req, res, next) => {
       });
     }
 
-    const dashboard =
-      await dashboardService.getAdminDashboard(
-        req.body.date
-      );
+    const dashboard = await dashboardService.getAdminDashboard(
+      req.body.date,
+      req.user.id,
+    );
 
     return res.status(200).json({
       success: true,
@@ -74,11 +73,10 @@ const getEmployeeDashboard = async (req, res, next) => {
       });
     }
 
-    const dashboard =
-      await dashboardService.getEmployeeDashboard(
-        employeeMongoId,
-        req.body.date
-      );
+    const dashboard = await dashboardService.getEmployeeDashboard(
+      employeeMongoId,
+      req.body.date,
+    );
 
     return res.status(200).json({
       success: true,
