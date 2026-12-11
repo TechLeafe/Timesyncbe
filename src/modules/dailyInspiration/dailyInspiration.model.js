@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const dailyInspirationSchema = new mongoose.Schema(
@@ -24,18 +23,55 @@ const dailyInspirationSchema = new mongoose.Schema(
 
     author: {
       type: String,
-      default: "Unknown",
       trim: true,
+      default: null,
     },
 
     source: {
       type: String,
-      default: "Local Inspiration",
+      required: true,
+      trim: true,
+    },
+
+    sourceUrl: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    contentHash: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: null,
+    },
+
+    externalId: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    publishedAt: {
+      type: Date,
+      default: null,
     },
   },
   {
     timestamps: true,
-  }
+  },
+);
+
+// Prevent duplicate external content.
+// Historical records without a hash remain allowed.
+dailyInspirationSchema.index(
+  { contentHash: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      contentHash: { $type: "string" },
+    },
+  },
 );
 
 module.exports =

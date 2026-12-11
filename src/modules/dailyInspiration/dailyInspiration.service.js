@@ -1,209 +1,330 @@
-
+const crypto = require("crypto");
 const DailyInspiration = require("./dailyInspiration.model");
 
-// Get today's date using India Standard Time.
-const getISTDate = () => {
-  return new Intl.DateTimeFormat("en-CA", {
+const ROTATION_START_DATE = "2026-11-16";
+const CATEGORIES = ["Motivation", "Technology", "Science"];
+
+const getISTDate = () =>
+  new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
   }).format(new Date());
-};
 
-// Curated content used for Technology and Science,
-// and as a backup if the external API fails.
-const fallbackInspirations = [
-  {
-    category: "Motivation",
-    content: "Great things are done by a series of small things brought together.",
-    author: "Vincent van Gogh",
-    source: "Local Inspiration",
-  },
-  {
-    category: "Technology",
-    content: "The first computer bug was an actual moth found in a computer in 1947.",
-    author: "Computing History",
-    source: "Local Inspiration",
-  },
-  {
-    category: "Science",
-    content: "Light from the Sun takes approximately 8 minutes and 20 seconds to reach Earth.",
-    author: "Science Fact",
-    source: "Local Inspiration",
-  },
-  {
-    category: "Motivation",
-    content: "It always seems impossible until it's done.",
-    author: "Nelson Mandela",
-    source: "Local Inspiration",
-  },
-  {
-    category: "Technology",
-    content: "The first website went live in 1991 and explained the World Wide Web.",
-    author: "Web History",
-    source: "Local Inspiration",
-  },
-  {
-    category: "Science",
-    content: "A day on Venus is longer than its year.",
-    author: "Astronomy Fact",
-    source: "Local Inspiration",
-  },
-  {
-    category: "Motivation",
-    content: "The secret of getting ahead is getting started.",
-    author: "Mark Twain",
-    source: "Local Inspiration",
-  },
-  {
-    category: "Technology",
-    content: "The first electronic general-purpose computer, ENIAC, was completed in 1945.",
-    author: "Computing History",
-    source: "Local Inspiration",
-  },
-  {
-    category: "Science",
-    content: "Neutron stars are so dense that a teaspoon of their material would weigh billions of tonnes.",
-    author: "Astronomy Fact",
-    source: "Local Inspiration",
-  },
-];
-
-// Choose a category based on the calendar date.
-// The same date always produces the same category.
-const getDayOfYear = (date) => {
+const getDailyCategory = (date) => {
+  const start = new Date(`${ROTATION_START_DATE}T00:00:00Z`);
   const current = new Date(`${date}T00:00:00Z`);
-  const start = new Date(`${date.slice(0, 4)}-01-01T00:00:00Z`);
+  const days = Math.floor((current - start) / 86400000);
 
-  return Math.floor(
-    (current - start) / (24 * 60 * 60 * 1000)
-  );
+  return CATEGORIES[((days % 3) + 3) % 3];
 };
 
-
-const getDailyCategoryIndex = (date) => {
-  const startDate = new Date("2026-11-16T00:00:00Z");
-  const currentDate = new Date(`${date}T00:00:00Z`);
-
-  const daysSinceLaunch = Math.floor(
-    (currentDate - startDate) / (24 * 60 * 60 * 1000)
-  );
-
-  // First 7 days: Motivation
-  if (daysSinceLaunch < 7) {
-    return 0;
-  }
-
-  // After 7 days: Technology and Science alternate
-  return 1 + ((daysSinceLaunch - 7) % 2);
-};
-
-const getFallbackInspiration = (date) => {
-  const categoryIndex = getDailyCategoryIndex(date);
-  const category = ["Motivation", "Technology", "Science"][categoryIndex];
-
-  const matchingItems = fallbackInspirations.filter(
-    (item) => item.category === category
-  );
-
-  const dayNumber = getDayOfYear(date);
-  const selectedItem = matchingItems[
-    Math.floor((dayNumber - 1) / 3) % matchingItems.length
-  ];
-
-  return selectedItem;
-};
-
-// Fetch a motivational quote from ZenQuotes.
-const fetchExternalQuote = async () => {
-  const response = await fetch("https://zenquotes.io/api/random", {
-    signal: AbortSignal.timeout(8000),
+const fetchJson = async (url) => {
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(10000),
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "TimeSyncHRMS/1.0 (Daily Inspiration)",
+    },
   });
 
   if (!response.ok) {
-    throw new Error(`ZenQuotes API returned ${response.status}`);
+    throw new Error(`External API returned ${response.status}`);
   }
 
-  const data = await response.json();
-  const quote = Array.isArray(data) ? data[0] : null;
-
-  if (
-    !quote ||
-    typeof quote.q !== "string" ||
-    !quote.q.trim() ||
-    !quote.a ||
-    quote.a === "zenquotes.io"
-  ) {
-    throw new Error("Invalid quote received from external API");
-  }
-
-  return {
-    category: "Motivation",
-    content: quote.q.trim(),
-    author: quote.a.trim(),
-    source: "ZenQuotes",
-  };
+  return response.json();
 };
 
-// Main service function.
+const normalizeContent = (content) =>
+  content
+    .toLowerCase()
+    .replace(/<[^>]*>/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+
+const createContentHash = (content) =>
+  crypto.createHash("sha256").update(normalizeContent(content)).digest("hex");
+
+// ---------------- MOTIVATION: ZENQUOTES ----------------
+
+const fetchMotivationCandidates = async () => {
+  const candidates = [];
+
+  // Keep within the free API's request limit.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const data = await fetchJson("https://zenquotes.io/api/random");
+
+      const quote = Array.isArray(data) ? data[0] : null;
+
+      if (
+        quote &&
+        typeof quote.q === "string" &&
+        quote.q.trim() &&
+        typeof quote.a === "string" &&
+        quote.a.trim() &&
+        quote.a !== "zenquotes.io"
+      ) {
+        candidates.push({
+          category: "Motivation",
+          content: quote.q.trim(),
+          author: quote.a.trim(),
+          source: "ZenQuotes",
+          sourceUrl: "https://zenquotes.io/",
+          externalId: null,
+          publishedAt: null,
+        });
+      }
+    } catch (error) {
+      console.error("ZenQuotes request failed:", error.message);
+    }
+  }
+
+  return candidates;
+};
+
+// ---------------- TECHNOLOGY: WIKIPEDIA ----------------
+
+const extractCompleteSentences = (text) => {
+  if (typeof text !== "string") return "";
+
+  const sentences = text.match(/[^.!?]+[.!?]+/g) || [];
+
+  const validSentences = sentences.filter((sentence) => {
+    const cleaned = sentence.trim();
+    const words = cleaned.split(/\s+/);
+
+    // Reject fragments such as "He is U."
+    if (words.length < 6) return false;
+
+    // Reject suspiciously short final statements.
+    if (cleaned.length < 35) return false;
+
+    return true;
+  });
+
+  return validSentences.slice(0, 2).join(" ").trim();
+};
+
+const fetchTechnologyCandidates = async () => {
+  const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
+
+  searchUrl.search = new URLSearchParams({
+    action: "query",
+    list: "search",
+    srsearch:
+      "technology OR computer science OR computing OR artificial intelligence",
+    srnamespace: "0",
+    srlimit: "20",
+    format: "json",
+    origin: "*",
+  }).toString();
+
+  const searchData = await fetchJson(searchUrl.toString());
+  const results = searchData?.query?.search || [];
+
+  // Shuffle results so the same first article is not always selected.
+  const shuffled = results.sort(() => Math.random() - 0.5);
+  const candidates = [];
+
+  for (const result of shuffled.slice(0, 10)) {
+    try {
+      const title = result.title;
+
+      const summaryUrl =
+        "https://en.wikipedia.org/api/rest_v1/page/summary/" +
+        encodeURIComponent(title);
+
+      const article = await fetchJson(summaryUrl);
+
+      if (!article.extract || article.type === "disambiguation") {
+        continue;
+      }
+
+      const content = extractCompleteSentences(article.extract);
+
+      if (content.length < 50) continue;
+
+      candidates.push({
+        category: "Technology",
+        content,
+        author: "Wikipedia",
+        source: "Wikipedia",
+        sourceUrl:
+          article.content_urls?.desktop?.page ||
+          `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`,
+        externalId: String(article.pageid || title),
+        publishedAt: null,
+      });
+    } catch (error) {
+      console.error("Wikipedia article request failed:", error.message);
+    }
+  }
+
+  return candidates;
+};
+
+// ---------------- SCIENCE: NASA APOD ----------------
+
+const fetchScienceCandidates = async () => {
+  const url = new URL("https://science.nasa.gov/wp-json/wp/v2/apod-basic");
+
+  url.searchParams.set("count", "10");
+
+  const data = await fetchJson(url.toString());
+  const items = Array.isArray(data) ? data : [data];
+  const candidates = [];
+
+  for (const item of items) {
+    const rendered =
+      item.explanation || item.description || item.content?.rendered || "";
+
+    const plainText = rendered
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (plainText.length < 50) continue;
+
+    const sentences = plainText.match(/[^.!?]+[.!?]+/g) || [];
+    const content = sentences.slice(0, 2).join(" ").trim();
+
+    if (content.length < 50) continue;
+
+    const sourceUrl = item.permalink || item.link;
+
+    if (
+      !sourceUrl ||
+      !/^https:\/\/(science\.nasa\.gov|apod\.nasa\.gov)\//i.test(sourceUrl)
+    ) {
+      continue;
+    }
+
+    candidates.push({
+      category: "Science",
+      content,
+      author: "NASA",
+      source: "NASA APOD",
+      sourceUrl,
+      externalId: String(item.post_id || item.id || item.date || ""),
+      publishedAt: item.date ? new Date(item.date) : null,
+    });
+  }
+
+  return candidates;
+};
+
+// ---------------- CONTENT HISTORY ----------------
+
+const isPreviouslyUsed = (candidate, history) => {
+  const candidateText = normalizeContent(candidate.content);
+  const candidateHash = createContentHash(candidate.content);
+
+  return history.some((item) => {
+    if (item.contentHash && item.contentHash === candidateHash) {
+      return true;
+    }
+
+    return normalizeContent(item.content) === candidateText;
+  });
+};
+
+const getExternalCandidates = async (category) => {
+  switch (category) {
+    case "Motivation":
+      return fetchMotivationCandidates();
+
+    case "Technology":
+      return fetchTechnologyCandidates();
+
+    case "Science":
+      return fetchScienceCandidates();
+
+    default:
+      throw new Error(`Unsupported inspiration category: ${category}`);
+  }
+};
+
+// ---------------- MAIN SERVICE ----------------
+
 const getDailyInspiration = async () => {
   const today = getISTDate();
 
-  // 1. Check whether today's item is already stored.
-  const existingInspiration = await DailyInspiration.findOne({
+  // Reuse today's record only if it came from an external source.
+  const existing = await DailyInspiration.findOne({
     date: today,
   }).lean();
 
-  if (existingInspiration) {
-    return existingInspiration;
+  const category = getDailyCategory(today);
+
+  if (
+    existing &&
+    existing.source &&
+    existing.source !== "Local Inspiration" &&
+    existing.category === category
+  ) {
+    return existing;
   }
 
-  // 2. Select the category for today.
-  const categoryIndex = getDailyCategoryIndex(today);
-  let inspiration;
+  // Load history to prevent previously displayed content.
+  const history = await DailyInspiration.find({})
+    .select("content contentHash")
+    .lean();
 
-  // 3. Fetch an external quote on Motivation days.
-  if (categoryIndex === 0) {
+  const candidates = await getExternalCandidates(category);
+
+  if (!candidates.length) {
+    throw new Error(`No content received from the external ${category} source`);
+  }
+
+  for (const candidate of candidates) {
+    if (isPreviouslyUsed(candidate, history)) {
+      continue;
+    }
+
+    const contentHash = createContentHash(candidate.content);
+
     try {
-      inspiration = await fetchExternalQuote();
-    } catch (error) {
-      console.error("Daily Inspiration API fallback:", error.message);
-      inspiration = getFallbackInspiration(today);
-    }
-  } else {
-    // Technology and Science use curated content.
-    inspiration = getFallbackInspiration(today);
-  }
-
-  // 4. Store today's item.
-  try {
-    return await DailyInspiration.findOneAndUpdate(
-      { date: today },
-      {
-        $setOnInsert: {
-          date: today,
-          ...inspiration,
+      const saved = await DailyInspiration.findOneAndUpdate(
+        { date: today },
+        {
+          $set: {
+            ...candidate,
+            date: today,
+            contentHash,
+          },
         },
-      },
-      {
-        new: true,
-        upsert: true,
-        runValidators: true,
-      }
-    ).lean();
-  } catch (error) {
-    // If simultaneous requests race to create the same date,
-    // retrieve the record created by the other request.
-    if (error.code === 11000) {
-      const savedInspiration = await DailyInspiration.findOne({
-        date: today,
-      }).lean();
+        {
+          new: true,
+          upsert: true,
+          runValidators: true,
+        },
+      ).lean();
 
-      if (savedInspiration) {
-        return savedInspiration;
+      return saved;
+    } catch (error) {
+      // Another request may have saved today's record first.
+      if (error.code === 11000) {
+        const todayRecord = await DailyInspiration.findOne({
+          date: today,
+        }).lean();
+
+        if (todayRecord && todayRecord.source !== "Local Inspiration") {
+          return todayRecord;
+        }
+
+        // A duplicate contentHash means try another external candidate.
+        continue;
       }
+
+      throw error;
     }
-
-    throw error;
   }
+
+  throw new Error(
+    `No new ${category} content was available. All fetched items were previously displayed.`,
+  );
 };
 
 module.exports = {
