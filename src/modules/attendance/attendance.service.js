@@ -900,11 +900,13 @@ const formatAttendance = (attendance) => {
   // Employee has checked in but not checked out
   if (!data.checkOutTime) {
     data.currentWorkingSeconds =
-      (data.totalWorkingSeconds || 0) +
-      calculateWorkingSeconds(
-        activeCheckInTime || data.checkInTime,
-        new Date(),
-      );
+      data.day === getToday()
+        ? (data.totalWorkingSeconds || 0) +
+          calculateWorkingSeconds(
+            activeCheckInTime || data.checkInTime,
+            new Date(),
+          )
+        : data.totalWorkingSeconds || 0;
 
     data.isCheckedIn = true;
     data.isCheckedOut = false;
@@ -1422,6 +1424,8 @@ const correctAttendanceStatus = async (
         "half-day present": "Half-Day Present",
         "late present": "Late Present",
         "present late": "Late Present",
+        "early departure": "Early Departure",
+        "in progress": "In Progress",
       }[key] || key
     );
   };
@@ -1431,9 +1435,18 @@ const correctAttendanceStatus = async (
     "Half-Day Present": ["Present"],
     Pending: ["Present", "Absent"],
     "Late Present": ["Present"],
+    "Early Departure": ["Present"],
+    "In Progress": ["Present", "Absent"],
   };
   const expected = normalize(currentStatus);
   const target = normalize(newStatus);
+  if (expected === "In Progress" && cleanDay >= getToday()) {
+    const error = new Error(
+      "In-progress attendance can only be corrected for a past date",
+    );
+    error.statusCode = 400;
+    throw error;
+  }
   if (
     !allowedCorrections[expected] ||
     (expected !== target && !allowedCorrections[expected].includes(target))

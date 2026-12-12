@@ -4,9 +4,12 @@ const {
   getSuggestedAttendanceStatus,
   getPermissionCreditInfo,
   hasDailyFinalizationWindowOpened,
+  getDailyAttendance,
   correctAttendanceStatus,
 } = require("./attendance.service");
 const Attendance = require("./attendance.model");
+const Employee = require("../employees/employee.model");
+const LeaveApply = require("../leaveApply/leaveApply.model");
 
 const makeAttendance = ({
   checkIn = "2026-11-02T09:00:00+05:30",
@@ -247,19 +250,49 @@ test("permission outside the late-arrival gap does not clear Late Present", () =
   );
 });
 
-test("Pending and Late Present attendance can be corrected to Present", async () => {
+test("correctable attendance statuses can be corrected to Present", async () => {
+  const originalFindOne = Attendance.findOne;
   const originalFindOneAndUpdate = Attendance.findOneAndUpdate;
+  const originalEmployeeFind = Employee.find;
+  const originalLeaveApplyFind = LeaveApply.find;
+
   Attendance.findOneAndUpdate = async (filter, update) => ({
     user_id: filter.user_id,
     day: filter.day,
     attendanceStatus: update.$set.attendanceStatus,
   });
+  Employee.find = () => ({
+    select() {
+      return this;
+    },
+    lean: async () => [],
+  });
+  LeaveApply.find = () => ({
+    select() {
+      return this;
+    },
+    lean: async () => [],
+  });
 
   try {
-    for (const currentStatus of ["Pending", "Late Present"]) {
+    for (const currentStatus of [
+      "Pending",
+      "Late Present",
+      "Early Departure",
+      "In Progress",
+    ]) {
+      Attendance.findOne = () => ({
+        lean: async () => ({
+          user_id: "employee-1",
+          day: "2000-01-01",
+          attendanceStatus: currentStatus,
+          checkInTime: null,
+          checkOutTime: null,
+        }),
+      });
       const attendance = await correctAttendanceStatus(
         "employee-1",
-        "2026-11-02",
+        "2000-01-01",
         currentStatus,
         "Present",
         "Correcting attendance status",
@@ -269,6 +302,72 @@ test("Pending and Late Present attendance can be corrected to Present", async ()
       assert.equal(attendance.attendanceStatus, "Present");
     }
   } finally {
+    Attendance.findOne = originalFindOne;
     Attendance.findOneAndUpdate = originalFindOneAndUpdate;
+    Employee.find = originalEmployeeFind;
+    LeaveApply.find = originalLeaveApplyFind;
+  }
+});
+
+test("In Progress attendance cannot be corrected for a future date", async () => {
+  await assert.rejects(
+    correctAttendanceStatus(
+      "employee-1",
+      "2099-01-01",
+      "In Progress",
+      "Present",
+      "Correcting stale attendance",
+      "hr-1",
+    ),
+    {
+      message: "In-progress attendance can only be corrected for a past date",
+    },
+  );
+});
+
+test("past open check-ins do not keep accumulating working hours", async () => {
+  const originalAttendanceFind = Attendance.find;
+  const originalEmployeeFind = Employee.find;
+  const originalLeaveApplyFind = LeaveApply.find;
+
+  Attendance.find = () => ({
+    sort: async () => [
+      {
+        day: "2000-01-01",
+        user_id: "employee-1",
+        employeeId: "EMP001",
+        email: "employee@example.com",
+        checkInTime: new Date("2000-01-01T04:00:00.000Z"),
+        checkOutTime: null,
+        totalWorkingSeconds: 0,
+        attendanceStatus: "In Progress",
+      },
+    ],
+  });
+  Employee.find = () => ({
+    select() {
+      return this;
+    },
+    lean: async () => [],
+  });
+  LeaveApply.find = () => ({
+    select() {
+      return this;
+    },
+    lean: async () => [],
+  });
+
+  try {
+    const [attendance] = await getDailyAttendance(
+      "employee-1",
+      "2000-01-01",
+    );
+
+    assert.equal(attendance.attendanceStatus, "In Progress");
+    assert.equal(attendance.currentWorkingSeconds, 0);
+  } finally {
+    Attendance.find = originalAttendanceFind;
+    Employee.find = originalEmployeeFind;
+    LeaveApply.find = originalLeaveApplyFind;
   }
 });
