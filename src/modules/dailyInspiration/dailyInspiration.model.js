@@ -39,6 +39,18 @@ const dailyInspirationSchema = new mongoose.Schema(
       default: null,
     },
 
+    sourceLicense: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    contentOrigin: {
+      type: String,
+      enum: ["external", "stored-fallback"],
+      default: "external",
+    },
+
     contentHash: {
       type: String,
       trim: true,
@@ -63,7 +75,7 @@ const dailyInspirationSchema = new mongoose.Schema(
 );
 
 // Prevent duplicate external content.
-// Historical records without a hash remain allowed.
+// Fallback records may have a null hash.
 dailyInspirationSchema.index(
   { contentHash: 1 },
   {

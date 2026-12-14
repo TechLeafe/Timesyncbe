@@ -34,7 +34,7 @@ const fetchJson = async (url) => {
 };
 
 const normalizeContent = (content) =>
-  content
+  String(content || "")
     .toLowerCase()
     .replace(/<[^>]*>/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -44,175 +44,211 @@ const normalizeContent = (content) =>
 const createContentHash = (content) =>
   crypto.createHash("sha256").update(normalizeContent(content)).digest("hex");
 
+// ---------------- CONTENT VALIDATION ----------------
+
+const cleanContent = (content) =>
+  String(content || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const isSuitableContent = (content) => {
+  const text = cleanContent(content);
+
+  if (!text || text.length < 35 || text.length > 180) {
+    return false;
+  }
+
+  const words = text.split(/\s+/);
+
+  if (words.length < 6 || words.length > 25) {
+    return false;
+  }
+
+  // Reject incomplete sentences and ellipses.
+  if (!/[.!?]$/.test(text) || /\.{2,}$/.test(text)) {
+    return false;
+  }
+
+  // Keep the content short and easy to scan.
+  const longWords = words.filter(
+    (word) => word.replace(/[^a-zA-Z]/g, "").length > 14,
+  );
+
+  if (longWords.length > 2) {
+    return false;
+  }
+
+  // Avoid multi-paragraph or excessively long content.
+  const sentenceCount = (text.match(/[.!?]+(?=\s|$)/g) || []).length;
+
+  if (sentenceCount > 2) {
+    return false;
+  }
+
+  return true;
+};
+
+const shuffle = (items) => {
+  const result = [...items];
+
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+
+  return result;
+};
+
 // ---------------- MOTIVATION: ZENQUOTES ----------------
 
 const fetchMotivationCandidates = async () => {
-  const candidates = [];
-
-  // Keep within the free API's request limit.
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const data = await fetchJson("https://zenquotes.io/api/random");
-
-      const quote = Array.isArray(data) ? data[0] : null;
-
-      if (
-        quote &&
-        typeof quote.q === "string" &&
-        quote.q.trim() &&
-        typeof quote.a === "string" &&
-        quote.a.trim() &&
-        quote.a !== "zenquotes.io"
-      ) {
-        candidates.push({
-          category: "Motivation",
-          content: quote.q.trim(),
-          author: quote.a.trim(),
-          source: "ZenQuotes",
-          sourceUrl: "https://zenquotes.io/",
-          externalId: null,
-          publishedAt: null,
-        });
-      }
-    } catch (error) {
-      console.error("ZenQuotes request failed:", error.message);
-    }
-  }
-
-  return candidates;
-};
-
-// ---------------- TECHNOLOGY: WIKIPEDIA ----------------
-
-const extractCompleteSentences = (text) => {
-  if (typeof text !== "string") return "";
-
-  const sentences = text.match(/[^.!?]+[.!?]+/g) || [];
-
-  const validSentences = sentences.filter((sentence) => {
-    const cleaned = sentence.trim();
-    const words = cleaned.split(/\s+/);
-
-    // Reject fragments such as "He is U."
-    if (words.length < 6) return false;
-
-    // Reject suspiciously short final statements.
-    if (cleaned.length < 35) return false;
-
-    return true;
-  });
-
-  return validSentences.slice(0, 2).join(" ").trim();
-};
-
-const fetchTechnologyCandidates = async () => {
-  const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
-
-  searchUrl.search = new URLSearchParams({
-    action: "query",
-    list: "search",
-    srsearch:
-      "technology OR computer science OR computing OR artificial intelligence",
-    srnamespace: "0",
-    srlimit: "20",
-    format: "json",
-    origin: "*",
-  }).toString();
-
-  const searchData = await fetchJson(searchUrl.toString());
-  const results = searchData?.query?.search || [];
-
-  // Shuffle results so the same first article is not always selected.
-  const shuffled = results.sort(() => Math.random() - 0.5);
-  const candidates = [];
-
-  for (const result of shuffled.slice(0, 10)) {
-    try {
-      const title = result.title;
-
-      const summaryUrl =
-        "https://en.wikipedia.org/api/rest_v1/page/summary/" +
-        encodeURIComponent(title);
-
-      const article = await fetchJson(summaryUrl);
-
-      if (!article.extract || article.type === "disambiguation") {
-        continue;
-      }
-
-      const content = extractCompleteSentences(article.extract);
-
-      if (content.length < 50) continue;
-
-      candidates.push({
-        category: "Technology",
-        content,
-        author: "Wikipedia",
-        source: "Wikipedia",
-        sourceUrl:
-          article.content_urls?.desktop?.page ||
-          `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`,
-        externalId: String(article.pageid || title),
-        publishedAt: null,
-      });
-    } catch (error) {
-      console.error("Wikipedia article request failed:", error.message);
-    }
-  }
-
-  return candidates;
-};
-
-// ---------------- SCIENCE: NASA APOD ----------------
-
-const fetchScienceCandidates = async () => {
-  const url = new URL("https://science.nasa.gov/wp-json/wp/v2/apod-basic");
-
-  url.searchParams.set("count", "10");
-
-  const data = await fetchJson(url.toString());
-  const items = Array.isArray(data) ? data : [data];
-  const candidates = [];
-
-  for (const item of items) {
-    const rendered =
-      item.explanation || item.description || item.content?.rendered || "";
-
-    const plainText = rendered
-      .replace(/<[^>]*>/g, " ")
-      .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    if (plainText.length < 50) continue;
-
-    const sentences = plainText.match(/[^.!?]+[.!?]+/g) || [];
-    const content = sentences.slice(0, 2).join(" ").trim();
-
-    if (content.length < 50) continue;
-
-    const sourceUrl = item.permalink || item.link;
+  try {
+    // One request per generation to respect the free API limit.
+    const data = await fetchJson("https://zenquotes.io/api/random");
+    const quote = Array.isArray(data) ? data[0] : null;
 
     if (
-      !sourceUrl ||
-      !/^https:\/\/(science\.nasa\.gov|apod\.nasa\.gov)\//i.test(sourceUrl)
+      !quote ||
+      typeof quote.q !== "string" ||
+      typeof quote.a !== "string" ||
+      !quote.q.trim() ||
+      !quote.a.trim() ||
+      quote.a.trim().toLowerCase() === "zenquotes.io"
     ) {
-      continue;
+      return [];
     }
 
-    candidates.push({
-      category: "Science",
-      content,
-      author: "NASA",
-      source: "NASA APOD",
-      sourceUrl,
-      externalId: String(item.post_id || item.id || item.date || ""),
-      publishedAt: item.date ? new Date(item.date) : null,
-    });
+    const content = cleanContent(quote.q);
+
+    if (!isSuitableContent(content)) {
+      return [];
+    }
+
+    return [
+      {
+        category: "Motivation",
+        content,
+        author: quote.a.trim(),
+        source: "ZenQuotes",
+        sourceUrl: "https://zenquotes.io/",
+        sourceLicense: null,
+        externalId: null,
+        publishedAt: null,
+        contentOrigin: "external",
+      },
+    ];
+  } catch (error) {
+    console.error("ZenQuotes request failed:", error.message);
+    return [];
+  }
+};
+
+// ---------------- TECHNOLOGY: DRIVEBIRD ----------------
+
+const fetchTechnologyCandidates = async () => {
+  try {
+    const data = await fetchJson(
+      "https://www.drivebird.com/api/tech-facts/random?count=10",
+    );
+
+    const items = Array.isArray(data?.data) ? data.data : [];
+
+    return shuffle(items)
+      .filter((item) => item && isSuitableContent(item.fact))
+      .map((item) => ({
+        category: "Technology",
+        content: cleanContent(item.fact),
+        author: null,
+        source: "DriveBird Tech Facts",
+        sourceUrl: `https://www.drivebird.com/`,
+        sourceLicense: null,
+        externalId: String(item.id || ""),
+        publishedAt: null,
+        contentOrigin: "external",
+      }));
+  } catch (error) {
+    console.error("DriveBird Technology request failed:", error.message);
+    return [];
+  }
+};
+
+// ---------------- SCIENCE: DRIVEBIRD ----------------
+
+const isScienceRelated = (item, requestedTopic) => {
+  const text = `${item.title || ""} ${item.fact || ""}`.toLowerCase();
+
+  // Avoid generic trivia that happens to be tagged as science.
+  if (/\b(chess|leap year|century|months in|tower of hanoi)\b/i.test(text)) {
+    return false;
   }
 
-  return candidates;
+  if (requestedTopic === "space") {
+    return /\b(space|planet|venus|mars|earth|moon|star|stars|universe|galaxy|constellation|orbit|astronaut|neutron star|light year|solar system|ocean|mariana trench)\b/i.test(
+      text,
+    );
+  }
+
+  return /\b(science|scientific|atomic|atom|element|platinum|americium|x-rays?|radiation|hormone|oxytocin|chemical|molecule|physics|gravity|electromagnetic|force|proton|neutron|electron|biology|cell|dna|brain|human body)\b/i.test(
+    text,
+  );
+};
+
+const fetchScienceTopic = async (topic) => {
+  try {
+    const data = await fetchJson(
+      `https://www.drivebird.com/api/random-facts/random?count=10&topic=${topic}`,
+    );
+
+    const items = Array.isArray(data?.data) ? data.data : [];
+
+    return items
+      .filter(
+        (item) =>
+          item &&
+          typeof item.fact === "string" &&
+          isScienceRelated(item, topic) &&
+          isSuitableContent(item.fact),
+      )
+      .map((item) => {
+        const originalSource = item.source;
+        const sourceName =
+          typeof originalSource === "object"
+            ? originalSource?.name
+            : originalSource;
+
+        const licence =
+          typeof originalSource === "object" ? originalSource?.licence : null;
+
+        return {
+          category: "Science",
+          content: cleanContent(item.fact),
+          author: null,
+          source: sourceName || "DriveBird Random Facts",
+          sourceUrl: item.page_url || "https://www.drivebird.com/random-facts",
+          sourceLicense: licence || null,
+          externalId: String(item.id || ""),
+          publishedAt: null,
+          contentOrigin: "external",
+        };
+      });
+  } catch (error) {
+    console.error(`DriveBird ${topic} request failed:`, error.message);
+    return [];
+  }
+};
+
+const fetchScienceCandidates = async () => {
+  const [spaceCandidates, scienceCandidates] = await Promise.all([
+    fetchScienceTopic("space"),
+    fetchScienceTopic("science"),
+  ]);
+
+  return shuffle([...spaceCandidates, ...scienceCandidates]);
 };
 
 // ---------------- CONTENT HISTORY ----------------
@@ -242,88 +278,170 @@ const getExternalCandidates = async (category) => {
       return fetchScienceCandidates();
 
     default:
-      throw new Error(`Unsupported inspiration category: ${category}`);
+      return [];
   }
+};
+
+// ---------------- STORED FALLBACK ----------------
+
+const isValidStoredFallback = (item) => {
+  if (!item || !CATEGORIES.includes(item.category)) {
+    return false;
+  }
+
+  if (!item.source || !item.content) {
+    return false;
+  }
+
+  // Never reuse old Wikipedia or hardcoded local content.
+  if (
+    /wikipedia|local inspiration/i.test(item.source) ||
+    /wikipedia/i.test(item.author || "")
+  ) {
+    return false;
+  }
+
+  return isSuitableContent(item.content);
+};
+
+const getStoredFallback = (history, scheduledCategory) => {
+  const validItems = history.filter(isValidStoredFallback);
+
+  if (!validItems.length) {
+    return null;
+  }
+
+  // Prefer the scheduled category, then allow another category.
+  const sameCategory = validItems.filter(
+    (item) => item.category === scheduledCategory,
+  );
+
+  const pool = sameCategory.length ? sameCategory : validItems;
+
+  // Prefer recently saved content.
+  return pool[0];
 };
 
 // ---------------- MAIN SERVICE ----------------
 
 const getDailyInspiration = async () => {
   const today = getISTDate();
+  const scheduledCategory = getDailyCategory(today);
 
-  // Reuse today's record only if it came from an external source.
+  // Reuse today's valid record for all employees.
   const existing = await DailyInspiration.findOne({
     date: today,
   }).lean();
 
-  const category = getDailyCategory(today);
-
   if (
     existing &&
     existing.source &&
-    existing.source !== "Local Inspiration" &&
-    existing.category === category
+    !/wikipedia|local inspiration/i.test(existing.source) &&
+    isSuitableContent(existing.content) &&
+    CATEGORIES.includes(existing.category)
   ) {
     return existing;
   }
 
-  // Load history to prevent previously displayed content.
-  const history = await DailyInspiration.find({})
-    .select("content contentHash")
+  // Exclude today's record from history while regenerating it.
+  const history = await DailyInspiration.find({
+    date: { $ne: today },
+  })
+    .select(
+      "date category content author source sourceUrl sourceLicense contentHash externalId publishedAt createdAt",
+    )
+    .sort({ createdAt: -1 })
     .lean();
 
-  const candidates = await getExternalCandidates(category);
+  // Try the scheduled category first, then the other external sources.
+  const categoryOrder = [
+    scheduledCategory,
+    ...CATEGORIES.filter((category) => category !== scheduledCategory),
+  ];
 
-  if (!candidates.length) {
-    throw new Error(`No content received from the external ${category} source`);
-  }
+  for (const category of categoryOrder) {
+    const candidates = await getExternalCandidates(category);
 
-  for (const candidate of candidates) {
-    if (isPreviouslyUsed(candidate, history)) {
-      continue;
-    }
-
-    const contentHash = createContentHash(candidate.content);
-
-    try {
-      const saved = await DailyInspiration.findOneAndUpdate(
-        { date: today },
-        {
-          $set: {
-            ...candidate,
-            date: today,
-            contentHash,
-          },
-        },
-        {
-          new: true,
-          upsert: true,
-          runValidators: true,
-        },
-      ).lean();
-
-      return saved;
-    } catch (error) {
-      // Another request may have saved today's record first.
-      if (error.code === 11000) {
-        const todayRecord = await DailyInspiration.findOne({
-          date: today,
-        }).lean();
-
-        if (todayRecord && todayRecord.source !== "Local Inspiration") {
-          return todayRecord;
-        }
-
-        // A duplicate contentHash means try another external candidate.
+    for (const candidate of shuffle(candidates)) {
+      if (isPreviouslyUsed(candidate, history)) {
         continue;
       }
 
-      throw error;
+      const contentHash = createContentHash(candidate.content);
+
+      try {
+        const saved = await DailyInspiration.findOneAndUpdate(
+          { date: today },
+          {
+            $set: {
+              ...candidate,
+              date: today,
+              contentHash,
+            },
+          },
+          {
+            new: true,
+            upsert: true,
+            runValidators: true,
+          },
+        ).lean();
+
+        return saved;
+      } catch (error) {
+        if (error.code === 11000) {
+          const todayRecord = await DailyInspiration.findOne({
+            date: today,
+          }).lean();
+
+          if (
+            todayRecord &&
+            isSuitableContent(todayRecord.content) &&
+            !/wikipedia|local inspiration/i.test(todayRecord.source || "")
+          ) {
+            return todayRecord;
+          }
+
+          // A duplicate content hash: try the next candidate.
+          continue;
+        }
+
+        throw error;
+      }
     }
   }
 
+  // External sources failed or only returned repeated/unsuitable content.
+  const fallback = getStoredFallback(history, scheduledCategory);
+
+  if (fallback) {
+    const fallbackData = {
+      category: fallback.category,
+      content: fallback.content,
+      author: fallback.author || null,
+      source: fallback.source,
+      sourceUrl: fallback.sourceUrl || null,
+      sourceLicense: fallback.sourceLicense || null,
+      externalId: fallback.externalId || null,
+      publishedAt: fallback.publishedAt || null,
+      contentOrigin: "stored-fallback",
+      // Do not reuse a globally unique hash for stored fallback.
+      contentHash: null,
+      date: today,
+    };
+
+    return DailyInspiration.findOneAndUpdate(
+      { date: today },
+      { $set: fallbackData },
+      {
+        new: true,
+        upsert: true,
+        runValidators: true,
+      },
+    ).lean();
+  }
+
   throw new Error(
-    `No new ${category} content was available. All fetched items were previously displayed.`,
+    "No suitable daily inspiration is available from external or stored sources.",
   );
 };
 
