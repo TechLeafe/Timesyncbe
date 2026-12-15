@@ -231,7 +231,7 @@ const getPermissionCreditInfo = (
     requestedIntervals,
     actualIntervals,
   );
-  const lateStart = new Date(`${attendance.day}T11:00:00+05:30`).getTime();
+  const lateStart = new Date(`${attendance.day}T10:00:00+05:30`).getTime();
   const checkIn = attendance.checkInTime
     ? new Date(attendance.checkInTime).getTime()
     : lateStart;
@@ -285,14 +285,15 @@ const getSuggestedAttendanceStatus = (
   approvedPermissionHours = 0,
   lateArrivalUncoveredMinutes,
 ) => {
-  if (!attendance.checkInTime) {
+  if (!attendance.checkInTime || !attendance.checkOutTime) {
     return "Absent";
   }
 
   const lateMinutes = Math.max(
     0,
-    getMinutesInIndia(new Date(attendance.checkInTime)) - 11 * 60,
+    getMinutesInIndia(new Date(attendance.checkInTime)) - 10 * 60,
   );
+
   const uncoveredLateMinutes =
     lateArrivalUncoveredMinutes === undefined
       ? Math.max(
@@ -301,36 +302,23 @@ const getSuggestedAttendanceStatus = (
         )
       : Math.max(0, Number(lateArrivalUncoveredMinutes) || 0);
 
-  if (!attendance.checkOutTime) {
-    return lateMinutes > 0 && uncoveredLateMinutes > 0
-      ? "Late Present"
-      : "Absent";
-  }
-
-  // Calculate actual working hours
   const workingSeconds = getTotalWorkingSeconds(attendance, asOf);
 
-  // Only approved permission is passed to this function
   const permissionSeconds =
     Math.max(0, Number(approvedPermissionHours) || 0) * 3600;
 
   const effectiveSeconds = workingSeconds + permissionSeconds;
 
-  // Early departure before 4:30 PM
   if (effectiveSeconds >= 9 * 3600) {
-    if (lateMinutes > 0 && uncoveredLateMinutes > 0) {
-      return "Late Present";
-    }
-
-    return "Present";
+    return uncoveredLateMinutes > 0 ? "Late Present" : "Present";
   }
 
-  if (lateMinutes > 0 && uncoveredLateMinutes > 0) {
-    return "Late Present";
-  }
-
-  if (effectiveSeconds >= 6 * 3600 && attendance.checkOutTime) {
+  if (workingSeconds >= 5 * 3600) {
     return "Half-Day Present";
+  }
+
+  if (uncoveredLateMinutes > 0) {
+    return "Late Present";
   }
 
   return "Absent";
@@ -347,16 +335,22 @@ const finalizeAttendanceForDay = async (
   const date = new Date(`${day}T12:00:00.000Z`);
   const dayOfWeek = date.getUTCDay();
 
-  if (dayOfWeek === 0 || dayOfWeek === 6) {
-    return day;
-  }
-
   const holiday = await Holiday.findOne({
     holidayDate: day,
     status: "Active",
-  });
-  if (holiday) return day;
+  })
+    .select("holidayType")
+    .lean();
 
+  const isWorkingDayOverride = holiday?.holidayType === "Working Day";
+
+  if (holiday && !isWorkingDayOverride) {
+    return day;
+  }
+
+  if (!isWorkingDayOverride && (dayOfWeek === 0 || dayOfWeek === 6)) {
+    return day;
+  }
   const { start, end } = getDayBounds(day);
   const permissionDateBounds = getUtcDateBounds(day);
   const approvedLeaves = await LeaveApply.find({
@@ -1192,11 +1186,7 @@ const getAttendanceExportRows = async (
       .trim()
       .toLowerCase();
 
-    if (
-      ["present", "late present", "present late", "early departure"].includes(
-        status,
-      )
-    ) {
+    if (["present", "late present", "present late"].includes(status)) {
       summary.present += 1;
     } else if (status === "half-day present") {
       summary.present += 0.5;

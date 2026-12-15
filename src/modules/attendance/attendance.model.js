@@ -103,7 +103,6 @@ const attendanceSchema = new mongoose.Schema(
         "Half-Day Present",
         "Late Present",
         "Present Late",
-        "Early Departure",
         "Absent",
       ],
       default: "Pending",
@@ -164,7 +163,7 @@ const attendanceSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  }
+  },
 );
 
 // Keep one daily record per employee; sessions store repeat check-ins.
@@ -175,10 +174,7 @@ attendanceSchema.index(
   },
   {
     unique: true,
-  }
+  },
 );
 
-module.exports = mongoose.model(
-  "Attendance",
-  attendanceSchema
-);
+module.exports = mongoose.model("Attendance", attendanceSchema);

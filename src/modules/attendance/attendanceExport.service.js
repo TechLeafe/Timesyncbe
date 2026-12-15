@@ -1,40 +1,33 @@
-
 const ExcelJS = require("exceljs");
 
 async function generateAttendanceExcel(rows) {
   const workbook = new ExcelJS.Workbook();
 
-  const worksheet = workbook.addWorksheet(
-    "Attendance Summary"
-  );
+  const worksheet = workbook.addWorksheet("Attendance Summary");
+
+  console.log("NEW 8-COLUMN EXCEL EXPORT IS RUNNING");
 
   worksheet.columns = [
-    { header: "S.No.", key: "serialNo", width: 10 },
-    { header: "Employee ID", key: "employeeId", width: 18 },
-    { header: "Employee Name", key: "employeeName", width: 28 },
-    { header: "Total Days", key: "totalDays", width: 14 },
-    { header: "Present", key: "present", width: 14 },
-    { header: "Absent", key: "absent", width: 14 },
-    { header: "Total Leave Days", key: "totalLeaveDays", width: 18 },
-    { header: "CL", key: "cl", width: 12 },
-    { header: "SL", key: "sl", width: 12 },
-    { header: "Comp Off", key: "compOff", width: 14 },
-    { header: "LOP", key: "lop", width: 12 },
+    { header: "EMPLOYEE ID", key: "employeeId", width: 18 },
+    { header: "EMPLOYEE NAME", key: "employeeName", width: 28 },
+    { header: "TOTAL WORKING DAYS", key: "totalWorkingDays", width: 22 },
+    { header: "PRESENT", key: "present", width: 14 },
+    { header: "TOTAL LEAVE DAYS", key: "totalLeaveDays", width: 20 },
+    { header: "CASUAL LEAVE (CL)", key: "cl", width: 20 },
+    { header: "SICK LEAVE (SL)", key: "sl", width: 18 },
+    { header: "LOSS OF PAY (LP)", key: "lop", width: 18 },
   ];
 
-  rows.forEach((row, index) => {
+  rows.forEach((row) => {
     worksheet.addRow({
-      serialNo: index + 1,
-      employeeId: row.employeeId,
-      employeeName: row.employeeName,
-      totalDays: row.totalDays,
-      present: row.present,
-      absent: row.absent,
-      totalLeaveDays: row.totalLeaveDays,
-      cl: row.cl,
-      sl: row.sl,
-      compOff: row.compOff,
-      lop: row.lop,
+      employeeId: row.employeeId || "",
+      employeeName: row.employeeName || "",
+      totalWorkingDays: row.totalWorkingDays ?? 0,
+      present: row.present ?? 0,
+      totalLeaveDays: row.totalLeaveDays ?? 0,
+      cl: row.cl ?? 0,
+      sl: row.sl ?? 0,
+      lop: row.lop ?? 0,
     });
   });
 
@@ -54,15 +47,32 @@ async function generateAttendanceExcel(rows) {
   header.alignment = {
     horizontal: "center",
     vertical: "middle",
+    wrapText: true,
   };
 
-  worksheet.views = [
-    { state: "frozen", ySplit: 1 },
-  ];
+  header.height = 30;
+
+  worksheet.eachRow((row, rowNumber) => {
+    row.alignment = {
+      vertical: "middle",
+      horizontal: rowNumber === 1 ? "center" : "left",
+    };
+
+    if (rowNumber > 1) {
+      row.getCell(3).alignment = { horizontal: "center" };
+      row.getCell(4).alignment = { horizontal: "center" };
+      row.getCell(5).alignment = { horizontal: "center" };
+      row.getCell(6).alignment = { horizontal: "center" };
+      row.getCell(7).alignment = { horizontal: "center" };
+      row.getCell(8).alignment = { horizontal: "center" };
+    }
+  });
+
+  worksheet.views = [{ state: "frozen", ySplit: 1 }];
 
   worksheet.autoFilter = {
     from: "A1",
-    to: "K1",
+    to: "H1",
   };
 
   return workbook.xlsx.writeBuffer();

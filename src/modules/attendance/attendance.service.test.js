@@ -36,7 +36,7 @@ const getStatus = (attendance, permissionHours = 0) =>
   getSuggestedAttendanceStatus(
     attendance,
     attendance.checkOutTime,
-    permissionHours
+    permissionHours,
   );
 
 test("nine hours of work is Present when no late or early exception applies", () => {
@@ -65,9 +65,9 @@ test("attendance cannot qualify as Present or Half-Day Present without checkout"
         checkIn: "2026-11-02T11:30:00+05:30",
         checkOut: null,
         workingHours: 10,
-      })
+      }),
     ),
-    "Late Present"
+    "Late Present",
   );
 });
 
@@ -75,16 +75,16 @@ test("today cannot be finalized before 10 PM IST, but can at 10 PM", () => {
   assert.equal(
     hasDailyFinalizationWindowOpened(
       "2026-11-03",
-      new Date("2026-11-03T16:29:59.000Z")
+      new Date("2026-11-03T16:29:59.000Z"),
     ),
-    false
+    false,
   );
   assert.equal(
     hasDailyFinalizationWindowOpened(
       "2026-11-03",
-      new Date("2026-11-03T16:30:00.000Z")
+      new Date("2026-11-03T16:30:00.000Z"),
     ),
-    true
+    true,
   );
 });
 
@@ -95,9 +95,9 @@ test("six hours with checkout is Half-Day Present", () => {
         checkIn: "2026-11-02T10:30:00+05:30",
         checkOut: "2026-11-02T16:30:00+05:30",
         workingHours: 6,
-      })
+      }),
     ),
-    "Half-Day Present"
+    "Half-Day Present",
   );
 });
 
@@ -108,9 +108,9 @@ test("under six hours is Absent unless the late-arrival rule applies", () => {
         checkIn: "2026-11-02T09:00:00+05:30",
         checkOut: "2026-11-02T14:00:00+05:30",
         workingHours: 5,
-      })
+      }),
     ),
-    "Absent"
+    "Absent",
   );
   assert.equal(
     getStatus(
@@ -118,9 +118,9 @@ test("under six hours is Absent unless the late-arrival rule applies", () => {
         checkIn: "2026-11-02T11:30:00+05:30",
         checkOut: "2026-11-02T16:30:00+05:30",
         workingHours: 5,
-      })
+      }),
     ),
-    "Late Present"
+    "Late Present",
   );
 });
 
@@ -131,9 +131,9 @@ test("late arrival remains Late Present without approved permission", () => {
         checkIn: "2026-11-02T11:30:00+05:30",
         checkOut: "2026-11-02T20:30:00+05:30",
         workingHours: 9,
-      })
+      }),
     ),
-    "Late Present"
+    "Late Present",
   );
 });
 
@@ -146,11 +146,8 @@ test("approved permission bringing combined time to nine hours yields Present", 
 
   for (const { workingHours, permissionHours } of examples) {
     assert.equal(
-      getStatus(
-        makeAttendance({ workingHours }),
-        permissionHours
-      ),
-      "Present"
+      getStatus(makeAttendance({ workingHours }), permissionHours),
+      "Present",
     );
   }
 });
@@ -177,7 +174,7 @@ test("approved permission credits the full requested duration even when it overl
         totalHours: 2,
       },
     ],
-    new Date("2026-11-02T18:00:00+05:30")
+    new Date("2026-11-02T18:00:00+05:30"),
   );
 
   assert.equal(credit.requestedPermissionHours, 2);
@@ -202,9 +199,9 @@ test("insufficient approved permission does not clear a late-arrival status", ()
         checkOut: "2026-11-02T19:30:00+05:30",
         workingHours: 7,
       }),
-      1
+      1,
     ),
-    "Late Present"
+    "Late Present",
   );
 });
 
@@ -234,7 +231,7 @@ test("permission outside the late-arrival gap does not clear Late Present", () =
         totalHours: 1,
       },
     ],
-    attendance.checkOutTime
+    attendance.checkOutTime,
   );
 
   assert.equal(credit.approvedPermissionHours, 1);
@@ -244,9 +241,9 @@ test("permission outside the late-arrival gap does not clear Late Present", () =
       attendance,
       attendance.checkOutTime,
       credit.approvedPermissionHours,
-      credit.lateArrivalUncoveredMinutes
+      credit.lateArrivalUncoveredMinutes,
     ),
-    "Late Present"
+    "Late Present",
   );
 });
 
@@ -275,12 +272,7 @@ test("correctable attendance statuses can be corrected to Present", async () => 
   });
 
   try {
-    for (const currentStatus of [
-      "Pending",
-      "Late Present",
-      "Early Departure",
-      "In Progress",
-    ]) {
+    for (const currentStatus of ["Pending", "Late Present", "In Progress"]) {
       Attendance.findOne = () => ({
         lean: async () => ({
           user_id: "employee-1",
@@ -296,7 +288,7 @@ test("correctable attendance statuses can be corrected to Present", async () => 
         currentStatus,
         "Present",
         "Correcting attendance status",
-        "hr-1"
+        "hr-1",
       );
 
       assert.equal(attendance.attendanceStatus, "Present");
@@ -358,10 +350,7 @@ test("past open check-ins do not keep accumulating working hours", async () => {
   });
 
   try {
-    const [attendance] = await getDailyAttendance(
-      "employee-1",
-      "2000-01-01",
-    );
+    const [attendance] = await getDailyAttendance("employee-1", "2000-01-01");
 
     assert.equal(attendance.attendanceStatus, "In Progress");
     assert.equal(attendance.currentWorkingSeconds, 0);
