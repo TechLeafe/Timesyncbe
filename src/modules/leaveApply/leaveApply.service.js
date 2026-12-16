@@ -14,9 +14,7 @@ const POLICY_LIMIT_KEY_MAP = {
 const MONTHLY_PERMISSION_LIMIT_HOURS = 4;
 
 const getCompOffEarnedDates = async (user_id, businessYear) => {
-  const [startYear, endYear] = String(businessYear)
-    .split("-")
-    .map(Number);
+  const [startYear, endYear] = String(businessYear).split("-").map(Number);
   if (!Number.isInteger(startYear) || !Number.isInteger(endYear)) {
     return [];
   }
@@ -44,14 +42,16 @@ const getCompOffEarnedDates = async (user_id, businessYear) => {
   ]);
 
   const holidayTypes = new Map(
-    holidays.map((holiday) => [holiday.holidayDate, holiday.holidayType])
+    holidays.map((holiday) => [holiday.holidayDate, holiday.holidayType]),
   );
 
   return [...new Set(attendanceDays.map(({ day }) => day))].filter((day) => {
     const holidayType = holidayTypes.get(day);
     if (holidayType === "Working Day") return false;
     const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
-    return weekday === 0 || holidayType === "Public" || holidayType === "Company";
+    return (
+      weekday === 0 || holidayType === "Public" || holidayType === "Company"
+    );
   });
 };
 
@@ -127,7 +127,7 @@ const getApprovedPermissionHours = async (user_id, date) => {
     .lean();
   return approvedPermissions.reduce(
     (total, permission) => total + (Number(permission.totalHours) || 0),
-    0
+    0,
   );
 };
 
@@ -155,9 +155,13 @@ const getPermissionUsageLedger = async (user_id, date) => {
 const changePermissionUsage = async (user_id, date, hours) => {
   const month = getPermissionMonthKey(date);
   const updated = await PermissionUsage.findOneAndUpdate(
-    { user_id, month, usedHours: { $lte: MONTHLY_PERMISSION_LIMIT_HOURS - hours } },
+    {
+      user_id,
+      month,
+      usedHours: { $lte: MONTHLY_PERMISSION_LIMIT_HOURS - hours },
+    },
     { $inc: { usedHours: hours } },
-    { new: true }
+    { new: true },
   );
   return updated;
 };
@@ -167,11 +171,11 @@ const releasePermissionUsage = async (user_id, date, hours) => {
   const updated = await PermissionUsage.findOneAndUpdate(
     { user_id, month, usedHours: { $gte: hours } },
     { $inc: { usedHours: -hours } },
-    { new: true }
+    { new: true },
   );
   if (!updated) {
     throw new Error(
-      `Permission usage ledger is inconsistent for ${user_id} in ${month}`
+      `Permission usage ledger is inconsistent for ${user_id} in ${month}`,
     );
   }
 };
@@ -190,7 +194,7 @@ const getPermissionDurationError = (fromTime, toTime) => {
   const [toHour, toMinute] = toTime.split(":").map(Number);
   if (
     [fromHour, fromMinute, toHour, toMinute].some(
-      (value) => !Number.isInteger(value)
+      (value) => !Number.isInteger(value),
     ) ||
     fromHour > 23 ||
     toHour > 23 ||
@@ -223,6 +227,7 @@ const applyLeave = async (user_id, leaveData) => {
     fromTime,
     toTime,
     compOffDate,
+    leaveDuration,
     reason,
     businessYear: bodyBusinessYear,
   } = leaveData;
@@ -242,7 +247,7 @@ const applyLeave = async (user_id, leaveData) => {
   const leavePolicy = await Leave.findOne({ businessYear });
   if (!leavePolicy && leaveType !== "PERMISSION") {
     const error = new Error(
-      `Leave policy not found for business year ${businessYear}`
+      `Leave policy not found for business year ${businessYear}`,
     );
     error.statusCode = 400;
     throw error;
@@ -252,12 +257,18 @@ const applyLeave = async (user_id, leaveData) => {
   let totalHours = 0;
 
   if (["CL", "SL", "COMP_OFF"].includes(leaveType)) {
-    totalDays = calculateDays(fromDate, toDate);
+    if (["CL", "SL"].includes(leaveType)) {
+      totalDays =
+        leaveDuration === "HALF_DAY" ? 0.5 : calculateDays(fromDate, toDate);
+    } else {
+      // Preserve existing Comp Off calculation
+      totalDays = calculateDays(fromDate, toDate);
+    }
 
     if (leaveType === "COMP_OFF") {
       if (totalDays !== 1) {
         const error = new Error(
-          "A comp-off request can use one worked date for one leave day."
+          "A comp-off request can use one worked date for one leave day.",
         );
         error.statusCode = 400;
         throw error;
@@ -266,7 +277,7 @@ const applyLeave = async (user_id, leaveData) => {
       const leaveDate = String(fromDate || "").slice(0, 10);
       if (!isWithinNextMonth(workedDate, leaveDate)) {
         const error = new Error(
-          "Comp-off leave must be taken after the worked date, in the same month or the following month."
+          "Comp-off leave must be taken after the worked date, in the same month or the following month.",
         );
         error.statusCode = 400;
         throw error;
@@ -275,7 +286,7 @@ const applyLeave = async (user_id, leaveData) => {
       const earnedDates = await getCompOffEarnedDates(user_id, businessYear);
       if (!(await isEligibleCompOffWorkedDate(workedDate))) {
         const error = new Error(
-          "The worked date must be a Sunday or an active public/company holiday."
+          "The worked date must be a Sunday or an active public/company holiday.",
         );
         error.statusCode = 400;
         throw error;
@@ -289,7 +300,7 @@ const applyLeave = async (user_id, leaveData) => {
       });
       if (dateAlreadyUsed) {
         const error = new Error(
-          "This worked date has already been used for a comp-off request."
+          "This worked date has already been used for a comp-off request.",
         );
         error.statusCode = 400;
         throw error;
@@ -303,7 +314,7 @@ const applyLeave = async (user_id, leaveData) => {
       });
       const usedDays = approvedLeaves.reduce(
         (total, leave) => total + (Number(leave.totalDays) || 0),
-        0
+        0,
       );
       const allowedDays =
         (Number(leavePolicy.compensatoryOff) || 0) +
@@ -311,13 +322,12 @@ const applyLeave = async (user_id, leaveData) => {
         (earnedDates.includes(workedDate) ? 0 : 1);
       if (usedDays + totalDays > allowedDays) {
         const error = new Error(
-          `Insufficient compensatory leave balance. You have ${Math.max(0, allowedDays - usedDays)} day(s) available.`
+          `Insufficient compensatory leave balance. You have ${Math.max(0, allowedDays - usedDays)} day(s) available.`,
         );
         error.statusCode = 400;
         throw error;
       }
     } else {
-
       const approvedLeaves = await LeaveApply.find({
         user_id,
         businessYear,
@@ -327,14 +337,13 @@ const applyLeave = async (user_id, leaveData) => {
 
       const usedDays = approvedLeaves.reduce(
         (total, leave) => total + (Number(leave.totalDays) || 0),
-        0
+        0,
       );
-      const allowedDays =
-        leavePolicy[POLICY_LIMIT_KEY_MAP[leaveType]] || 0;
+      const allowedDays = leavePolicy[POLICY_LIMIT_KEY_MAP[leaveType]] || 0;
 
       if (usedDays + totalDays > allowedDays) {
         const error = new Error(
-          `Insufficient leave balance. Remaining ${allowedDays - usedDays} day(s).`
+          `Insufficient leave balance. Remaining ${allowedDays - usedDays} day(s).`,
         );
         error.statusCode = 400;
         throw error;
@@ -345,23 +354,20 @@ const applyLeave = async (user_id, leaveData) => {
   if (leaveType === "PERMISSION") {
     const durationError = getPermissionDurationError(fromTime, toTime);
     if (durationError) {
-      const error = new Error(
-        durationError
-      );
+      const error = new Error(durationError);
       error.statusCode = 400;
       throw error;
     }
     totalHours = calculateHours(fromTime, toTime);
 
-    const usedHours = (
-      await getPermissionUsageLedger(user_id, fromDate)
-    ).usedHours;
+    const usedHours = (await getPermissionUsageLedger(user_id, fromDate))
+      .usedHours;
     if (usedHours + totalHours > MONTHLY_PERMISSION_LIMIT_HOURS) {
       const error = new Error(
         `Permission balance exceeded. Only ${Math.max(
           0,
-          MONTHLY_PERMISSION_LIMIT_HOURS - usedHours
-        )} hour(s) remain this month.`
+          MONTHLY_PERMISSION_LIMIT_HOURS - usedHours,
+        )} hour(s) remain this month.`,
       );
       error.statusCode = 400;
       throw error;
@@ -373,6 +379,7 @@ const applyLeave = async (user_id, leaveData) => {
     user_id,
     businessYear,
     leaveType,
+    leaveDuration: ["CL", "SL"].includes(leaveType) ? leaveDuration : null,
     fromDate: fromDate || null,
     toDate: toDate || null,
     fromTime: fromTime || null,
@@ -390,7 +397,7 @@ const applyLeave = async (user_id, leaveData) => {
   ) {
     await attendanceService.refreshAttendanceStatus(
       user_id,
-      leaveRequest.fromDate.toISOString().slice(0, 10)
+      leaveRequest.fromDate.toISOString().slice(0, 10),
     );
   }
 
@@ -431,12 +438,15 @@ const updateLeave = async (user_id, updateData) => {
     fromTime,
     toTime,
     compOffDate,
+    leaveDuration,
     reason,
     businessYear,
   } = updateData;
 
   if (!_id) {
-    const error = new Error("Leave Application ID (_id) is required for update");
+    const error = new Error(
+      "Leave Application ID (_id) is required for update",
+    );
     error.statusCode = 400;
     throw error;
   }
@@ -450,7 +460,7 @@ const updateLeave = async (user_id, updateData) => {
 
   if (existingLeave.status !== "Pending") {
     const error = new Error(
-      `Cannot update leave application with status '${existingLeave.status}'. Only 'Pending' requests can be edited.`
+      `Cannot update leave application with status '${existingLeave.status}'. Only 'Pending' requests can be edited.`,
     );
     error.statusCode = 400;
     throw error;
@@ -462,13 +472,21 @@ const updateLeave = async (user_id, updateData) => {
   const targetLeaveType = leaveType || existingLeave.leaveType;
   const targetFromDate = fromDate || existingLeave.fromDate;
   const targetToDate = toDate || existingLeave.toDate;
+  const targetLeaveDuration = ["CL", "SL"].includes(targetLeaveType)
+    ? leaveDuration || existingLeave.leaveDuration
+    : null;
 
-  if (["CL", "SL", "COMP_OFF"].includes(targetLeaveType)) {
+  if (["CL", "SL"].includes(targetLeaveType)) {
+    totalDays =
+      targetLeaveDuration === "HALF_DAY"
+        ? 0.5
+        : calculateDays(targetFromDate, targetToDate);
+  } else if (targetLeaveType === "COMP_OFF") {
     totalDays = calculateDays(targetFromDate, targetToDate);
   } else if (targetLeaveType === "PERMISSION") {
     const durationError = getPermissionDurationError(
       fromTime || existingLeave.fromTime,
-      toTime || existingLeave.toTime
+      toTime || existingLeave.toTime,
     );
     if (durationError) {
       const error = new Error(durationError);
@@ -477,21 +495,17 @@ const updateLeave = async (user_id, updateData) => {
     }
     totalHours = calculateHours(
       fromTime || existingLeave.fromTime,
-      toTime || existingLeave.toTime
+      toTime || existingLeave.toTime,
     );
 
-    const usedHours = (
-      await getPermissionUsageLedger(
-      user_id,
-      targetFromDate
-      )
-    ).usedHours;
+    const usedHours = (await getPermissionUsageLedger(user_id, targetFromDate))
+      .usedHours;
     if (usedHours + totalHours > MONTHLY_PERMISSION_LIMIT_HOURS) {
       const error = new Error(
         `Permission balance exceeded. Only ${Math.max(
           0,
-          MONTHLY_PERMISSION_LIMIT_HOURS - usedHours
-        )} hour(s) remain this month.`
+          MONTHLY_PERMISSION_LIMIT_HOURS - usedHours,
+        )} hour(s) remain this month.`,
       );
       error.statusCode = 400;
       throw error;
@@ -499,6 +513,7 @@ const updateLeave = async (user_id, updateData) => {
   }
 
   existingLeave.leaveType = targetLeaveType;
+  existingLeave.leaveDuration = targetLeaveDuration;
   existingLeave.fromDate = targetFromDate;
   existingLeave.toDate = targetToDate;
   existingLeave.fromTime = fromTime || existingLeave.fromTime;
@@ -523,12 +538,12 @@ const reviewLeave = async (
   reviewerUserId,
   leaveId,
   status,
-  rejectionReason
+  rejectionReason,
 ) => {
   const validStatuses = ["Approved", "Rejected", "Cancelled"];
   if (!validStatuses.includes(status)) {
     const error = new Error(
-      `Invalid status. Allowed values: ${validStatuses.join(", ")}`
+      `Invalid status. Allowed values: ${validStatuses.join(", ")}`,
     );
     error.statusCode = 400;
     throw error;
@@ -536,7 +551,7 @@ const reviewLeave = async (
 
   if (status === "Rejected" && (!rejectionReason || !rejectionReason.trim())) {
     const error = new Error(
-      "Rejection reason is required when rejecting a leave application."
+      "Rejection reason is required when rejecting a leave application.",
     );
     error.statusCode = 400;
     throw error;
@@ -557,15 +572,13 @@ const reviewLeave = async (
   }
 
   if (leaveRequest.status === status) {
-    const error = new Error(
-      `Leave application status is already '${status}'`
-    );
+    const error = new Error(`Leave application status is already '${status}'`);
     error.statusCode = 400;
     throw error;
   }
 
   const isPermission = ["PERMISSION", "Permission"].includes(
-    leaveRequest.leaveType
+    leaveRequest.leaveType,
   );
 
   if (status === "Approved" && !isPermission) {
@@ -574,7 +587,7 @@ const reviewLeave = async (
     });
     if (!leavePolicy) {
       const error = new Error(
-        `Leave policy not found for business year ${leaveRequest.businessYear}`
+        `Leave policy not found for business year ${leaveRequest.businessYear}`,
       );
       error.statusCode = 400;
       throw error;
@@ -590,7 +603,7 @@ const reviewLeave = async (
 
     const usedDays = approvedLeaves.reduce(
       (total, leave) => total + (Number(leave.totalDays) || 0),
-      0
+      0,
     );
     let allowedDays =
       leavePolicy[POLICY_LIMIT_KEY_MAP[leaveRequest.leaveType]] || 0;
@@ -601,7 +614,7 @@ const reviewLeave = async (
         : "";
       const earnedDates = await getCompOffEarnedDates(
         leaveRequest.user_id,
-        leaveRequest.businessYear
+        leaveRequest.businessYear,
       );
       const leaveDate = leaveRequest.fromDate
         ? new Date(leaveRequest.fromDate).toISOString().slice(0, 10)
@@ -621,19 +634,18 @@ const reviewLeave = async (
         dateAlreadyUsed
       ) {
         const error = new Error(
-          "Cannot approve. The comp-off worked date must be a Sunday or an active public/company holiday, and it must not have already been used."
+          "Cannot approve. The comp-off worked date must be a Sunday or an active public/company holiday, and it must not have already been used.",
         );
         error.statusCode = 400;
         throw error;
       }
       allowedDays +=
-        earnedDates.length +
-        (earnedDates.includes(workedDate) ? 0 : 1);
+        earnedDates.length + (earnedDates.includes(workedDate) ? 0 : 1);
     }
 
     if (usedDays + leaveRequest.totalDays > allowedDays) {
       const error = new Error(
-        `Cannot approve. Total used (${usedDays + leaveRequest.totalDays}) exceeds allowed limit (${allowedDays}).`
+        `Cannot approve. Total used (${usedDays + leaveRequest.totalDays}) exceeds allowed limit (${allowedDays}).`,
       );
       error.statusCode = 400;
       throw error;
@@ -645,7 +657,7 @@ const reviewLeave = async (
   if (isPermission && status === "Approved") {
     const durationError = getPermissionDurationError(
       leaveRequest.fromTime,
-      leaveRequest.toTime
+      leaveRequest.toTime,
     );
     if (durationError) {
       const error = new Error(`Cannot approve. ${durationError}`);
@@ -653,41 +665,33 @@ const reviewLeave = async (
       throw error;
     }
     const requestedHours =
-      getPermissionDurationMinutes(
-        leaveRequest.fromTime,
-        leaveRequest.toTime
-      ) / 60;
+      getPermissionDurationMinutes(leaveRequest.fromTime, leaveRequest.toTime) /
+      60;
     if (Math.abs(permissionHours - requestedHours) > 0.001) {
       const error = new Error(
-        "Cannot approve. Stored permission duration does not match the requested time range."
+        "Cannot approve. Stored permission duration does not match the requested time range.",
       );
       error.statusCode = 400;
       throw error;
     }
     permissionHours = requestedHours;
 
-    await getPermissionUsageLedger(
-      leaveRequest.user_id,
-      leaveRequest.fromDate
-    );
+    await getPermissionUsageLedger(leaveRequest.user_id, leaveRequest.fromDate);
     const reservation = await changePermissionUsage(
       leaveRequest.user_id,
       leaveRequest.fromDate,
-      permissionHours
+      permissionHours,
     );
     if (!reservation) {
       const error = new Error(
-        `Cannot approve. Monthly approved permission cannot exceed ${MONTHLY_PERMISSION_LIMIT_HOURS} hours.`
+        `Cannot approve. Monthly approved permission cannot exceed ${MONTHLY_PERMISSION_LIMIT_HOURS} hours.`,
       );
       error.statusCode = 400;
       throw error;
     }
     permissionReservation = permissionHours;
   } else if (isPermission && leaveRequest.status === "Approved") {
-    await getPermissionUsageLedger(
-      leaveRequest.user_id,
-      leaveRequest.fromDate
-    );
+    await getPermissionUsageLedger(leaveRequest.user_id, leaveRequest.fromDate);
   }
 
   const updatedLeaveRequest = await LeaveApply.findOneAndUpdate(
@@ -697,11 +701,10 @@ const reviewLeave = async (
         status,
         reviewedBy: reviewer._id,
         reviewedAt: new Date(),
-        rejectionReason:
-          status === "Rejected" ? rejectionReason.trim() : null,
+        rejectionReason: status === "Rejected" ? rejectionReason.trim() : null,
       },
     },
-    { new: true, runValidators: true }
+    { new: true, runValidators: true },
   );
 
   if (!updatedLeaveRequest) {
@@ -709,11 +712,11 @@ const reviewLeave = async (
       await releasePermissionUsage(
         leaveRequest.user_id,
         leaveRequest.fromDate,
-        permissionReservation
+        permissionReservation,
       );
     }
     const error = new Error(
-      "Leave application status changed while it was being reviewed. Refresh and try again."
+      "Leave application status changed while it was being reviewed. Refresh and try again.",
     );
     error.statusCode = 409;
     throw error;
@@ -727,23 +730,19 @@ const reviewLeave = async (
     await releasePermissionUsage(
       leaveRequest.user_id,
       leaveRequest.fromDate,
-      permissionHours
+      permissionHours,
     );
   }
 
-  if (
-    isPermission &&
-    leaveRequest.fromDate
-  ) {
+  if (isPermission && leaveRequest.fromDate) {
     await attendanceService.refreshAttendanceStatus(
       leaveRequest.user_id,
-      leaveRequest.fromDate.toISOString().slice(0, 10)
+      leaveRequest.fromDate.toISOString().slice(0, 10),
     );
   }
 
   return updatedLeaveRequest;
 };
-
 
 // 5. Get Leave Balance Summary for Dashboard
 const getLeaveBalance = async (user_id, businessYearParam) => {
@@ -754,9 +753,7 @@ const getLeaveBalance = async (user_id, businessYearParam) => {
 
   // Fetch employee and leave policy concurrently
   const [employee, leavePolicy] = await Promise.all([
-    Employee.findOne({ user_id })
-      .select("_id")
-      .lean(),
+    Employee.findOne({ user_id }).select("_id").lean(),
 
     Leave.findOne({ businessYear })
       .select("casualLeave sickLeave compensatoryOff")
@@ -771,7 +768,7 @@ const getLeaveBalance = async (user_id, businessYearParam) => {
 
   if (!leavePolicy) {
     const error = new Error(
-      `Leave policy not found for business year ${businessYear}`
+      `Leave policy not found for business year ${businessYear}`,
     );
     error.statusCode = 400;
     throw error;
@@ -786,23 +783,20 @@ const getLeaveBalance = async (user_id, businessYearParam) => {
   }).format(new Date());
 
   // Run independent balance calculations concurrently
-  const [
-    approvedLeaves,
-    earnedCompOffDates,
-    currentMonthUsage,
-  ] = await Promise.all([
-    LeaveApply.find({
-      user_id,
-      businessYear,
-      status: "Approved",
-    })
-      .select("leaveType totalDays totalHours")
-      .lean(),
+  const [approvedLeaves, earnedCompOffDates, currentMonthUsage] =
+    await Promise.all([
+      LeaveApply.find({
+        user_id,
+        businessYear,
+        status: "Approved",
+      })
+        .select("leaveType totalDays totalHours")
+        .lean(),
 
-    getCompOffEarnedDates(user_id, businessYear),
+      getCompOffEarnedDates(user_id, businessYear),
 
-    getApprovedPermissionHours(user_id, indiaDate),
-  ]);
+      getApprovedPermissionHours(user_id, indiaDate),
+    ]);
 
   // Calculate used days/hours by leave type
   const used = {
@@ -824,8 +818,7 @@ const getLeaveBalance = async (user_id, businessYearParam) => {
   const totalSL = leavePolicy.sickLeave || 0;
 
   const totalCompOff =
-    (Number(leavePolicy.compensatoryOff) || 0) +
-    earnedCompOffDates.length;
+    (Number(leavePolicy.compensatoryOff) || 0) + earnedCompOffDates.length;
 
   return {
     businessYear,
@@ -849,13 +842,12 @@ const getLeaveBalance = async (user_id, businessYearParam) => {
       usedHoursThisMonth: currentMonthUsage,
       remainingHoursThisMonth: Math.max(
         0,
-        MONTHLY_PERMISSION_LIMIT_HOURS - currentMonthUsage
+        MONTHLY_PERMISSION_LIMIT_HOURS - currentMonthUsage,
       ),
       usedHoursThisYear: used.PERMISSION_HOURS,
     },
   };
 };
-
 
 module.exports = {
   applyLeave,

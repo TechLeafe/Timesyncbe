@@ -1,6 +1,15 @@
 const validateLeaveApply = (data, isUpdate = false) => {
   const errors = {};
-  const { leaveType, fromDate, toDate, fromTime, toTime, reason, _id, compOffDate } = data;
+  const {
+    leaveType,
+    fromDate,
+    toDate,
+    fromTime,
+    toTime,
+    reason,
+    _id,
+    compOffDate,
+  } = data;
 
   if (isUpdate && !_id) {
     errors._id = "Leave application ID (_id) is required for updates";
@@ -8,11 +17,30 @@ const validateLeaveApply = (data, isUpdate = false) => {
 
   const validLeaveTypes = ["CL", "SL", "COMP_OFF", "PERMISSION"];
 
+  // Leave type validation
   if (!isUpdate || leaveType) {
     if (!leaveType) {
       errors.leaveType = "Leave type is required";
     } else if (!validLeaveTypes.includes(leaveType)) {
       errors.leaveType = "Invalid leave type";
+    }
+  }
+
+  // CL / SL duration validation
+  if (["CL", "SL"].includes(leaveType)) {
+    if (!data.leaveDuration) {
+      errors.leaveDuration = "Leave duration is required";
+    } else if (!["FULL_DAY", "HALF_DAY"].includes(data.leaveDuration)) {
+      errors.leaveDuration = "Invalid leave duration";
+    }
+
+    if (
+      data.leaveDuration === "HALF_DAY" &&
+      fromDate &&
+      toDate &&
+      String(fromDate).slice(0, 10) !== String(toDate).slice(0, 10)
+    ) {
+      errors.toDate = "Half Day leave must be for one date only";
     }
   }
 
@@ -80,12 +108,14 @@ const validateLeaveApply = (data, isUpdate = false) => {
       ) {
         errors.fromTime = "Invalid time format";
         errors.toTime = "Invalid time format";
-      } else if (toParts[0] * 60 + toParts[1] <= fromParts[0] * 60 + fromParts[1]) {
+      } else if (
+        toParts[0] * 60 + toParts[1] <=
+        fromParts[0] * 60 + fromParts[1]
+      ) {
         errors.toTime = "To time must be after From time";
       } else {
         const durationMinutes =
-          toParts[0] * 60 + toParts[1] -
-          (fromParts[0] * 60 + fromParts[1]);
+          toParts[0] * 60 + toParts[1] - (fromParts[0] * 60 + fromParts[1]);
         if (![30, 60, 90, 120].includes(durationMinutes)) {
           errors.toTime =
             "Permission duration must be 30 minutes, 1 hour, 1.5 hours, or 2 hours";

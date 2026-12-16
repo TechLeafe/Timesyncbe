@@ -342,6 +342,7 @@ const correctAttendanceStatus = async (req, res, next) => {
 const exportAttendance = async (req, res, next) => {
   try {
     const { startDate, endDate } = req.query;
+    const daysMode = req.query.daysMode || "WEEKDAYS_MON_FRI";
     const isValidDate = (value) =>
       typeof value === "string" &&
       /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -364,6 +365,13 @@ const exportAttendance = async (req, res, next) => {
       });
     }
 
+    if (!["WEEKDAYS_MON_FRI", "WEEKDAYS_MON_SAT"].includes(daysMode)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid daysMode",
+      });
+    }
+
     if (startDate > endDate) {
       return res.status(400).json({
         success: false,
@@ -375,8 +383,8 @@ const exportAttendance = async (req, res, next) => {
       startDate,
       endDate,
       leaveType,
+      daysMode,
     );
-
     console.log("Attendance Export Rows Count:", rows.length);
     console.log("Attendance Export Sample:", rows.slice(0, 3));
 

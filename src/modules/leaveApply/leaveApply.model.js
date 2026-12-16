@@ -17,9 +17,24 @@ const leaveApplySchema = new mongoose.Schema(
     },
     leaveType: {
       type: String,
-      enum: ["CL", "SL", "COMP_OFF", "PERMISSION", "Casual Leave", "Sick Leave", "Earned Leave", "Permission"],
+      enum: [
+        "CL",
+        "SL",
+        "COMP_OFF",
+        "PERMISSION",
+        "Casual Leave",
+        "Sick Leave",
+        "Earned Leave",
+        "Permission",
+      ],
       required: true,
     },
+    leaveDuration: {
+      type: String,
+      enum: ["FULL_DAY", "HALF_DAY", null],
+      default: null,
+    },
+
     fromDate: {
       type: Date,
       default: null,
@@ -75,7 +90,7 @@ const leaveApplySchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  }
+  },
 );
 // Dashboard: leave counts and approved leave lookup
 leaveApplySchema.index({

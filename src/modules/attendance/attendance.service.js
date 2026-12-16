@@ -1088,9 +1088,11 @@ const getAttendanceExportRows = async (
   startDate,
   endDate,
   leaveType = "ALL",
+  daysMode = "WEEKDAYS_MON_FRI",
 ) => {
+  const DAY_MS = 86400000;
   const rangeStart = new Date(`${startDate}T00:00:00.000Z`);
-  const rangeEnd = new Date(`${endDate}T23:59:59.999Z`);
+  const rangeEnd = new Date(`${endDate}T00:00:00.000Z`);
 
   const leaveTypeAliases = {
     CL: ["CL", "Casual Leave"],
@@ -1110,7 +1112,35 @@ const getAttendanceExportRows = async (
     throw error;
   }
 
-  const [attendance, approvedLeaves] = await Promise.all([
+  if (!["WEEKDAYS_MON_FRI", "WEEKDAYS_MON_SAT"].includes(daysMode)) {
+    const error = new Error("Invalid days mode");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Company holidays supplied for the 2026 calendar.
+  const fixedHolidays = new Set([
+    "2026-01-01",
+    "2026-01-15",
+    "2026-01-16",
+    "2026-01-17",
+    "2026-01-26",
+    "2026-03-19",
+    "2026-03-21",
+    "2026-04-14",
+    "2026-05-01",
+    "2026-05-28",
+    "2026-06-26",
+    "2026-08-15",
+    "2026-08-26",
+    "2026-10-02",
+    "2026-10-19",
+    "2026-10-20",
+    "2026-11-08",
+    "2026-12-25",
+  ]);
+
+  const [attendance, approvedLeaves, activeHolidays] = await Promise.all([
     Attendance.find({
       day: { $gte: startDate, $lte: endDate },
     })
@@ -1119,7 +1149,9 @@ const getAttendanceExportRows = async (
 
     LeaveApply.find({
       status: "Approved",
-      leaveType: { $in: selectedTypes },
+      leaveType: {
+        $in: Object.values(leaveTypeAliases).flat(),
+      },
       $or: [
         {
           fromDate: { $lte: rangeEnd },
@@ -1135,14 +1167,73 @@ const getAttendanceExportRows = async (
     })
       .select("user_id leaveType fromDate toDate totalDays compOffDate")
       .lean(),
+
+    Holiday.find({
+      status: "Active",
+      holidayDate: {
+        $gte: startDate,
+        $lte: endDate,
+      },
+    })
+      .select("holidayDate holidayType")
+      .lean(),
   ]);
+
+  const holidayDates = new Set(fixedHolidays);
+  const workingDayOverrides = new Set();
+
+  for (const holiday of activeHolidays) {
+    const date = String(holiday.holidayDate || "").slice(0, 10);
+    if (!date) continue;
+
+    const type = String(holiday.holidayType || "")
+      .trim()
+      .toLowerCase();
+
+    if (type === "working day") {
+      workingDayOverrides.add(date);
+      holidayDates.delete(date);
+    } else {
+      holidayDates.add(date);
+      workingDayOverrides.delete(date);
+    }
+  }
+
+  // Generate the actual working dates for the selected range.
+  const workingDates = [];
+
+  for (
+    let timestamp = rangeStart.getTime();
+    timestamp <= rangeEnd.getTime();
+    timestamp += DAY_MS
+  ) {
+    const date = new Date(timestamp);
+    const day = date.getUTCDay();
+    const key = date.toISOString().slice(0, 10);
+
+    const isSpecialWorkingDay = workingDayOverrides.has(key);
+    const isWeekday = day >= 1 && day <= 5;
+    const isSaturday = day === 6;
+
+    const isWorkingDay =
+      isSpecialWorkingDay ||
+      (isWeekday && !holidayDates.has(key)) ||
+      (daysMode === "WEEKDAYS_MON_SAT" && isSaturday && isSpecialWorkingDay);
+
+    if (isWorkingDay) {
+      workingDates.push(key);
+    }
+  }
+
+  const workingDateSet = new Set(workingDates);
+  const totalWorkingDays = workingDates.length;
 
   const userIds = [
     ...new Set([
       ...attendance.map((record) => record.user_id),
       ...approvedLeaves.map((leave) => leave.user_id),
     ]),
-  ];
+  ].filter(Boolean);
 
   const employees = await Employee.find({
     user_id: { $in: userIds },
@@ -1163,9 +1254,9 @@ const getAttendanceExportRows = async (
       summaries.set(userId, {
         employeeId: employee?.employeeId || employeeId || "",
         employeeName: employee?.name || "",
-        totalDays: 0,
+        totalWorkingDays,
+        totalDays: totalWorkingDays,
         present: 0,
-        absent: 0,
         cl: 0,
         sl: 0,
         compOff: 0,
@@ -1176,30 +1267,21 @@ const getAttendanceExportRows = async (
     return summaries.get(userId);
   };
 
-  // Count only attendance records that actually exist.
-  for (const record of attendance) {
-    const summary = getSummary(record.user_id, record.employeeId);
+  // Store approved full-day leave dates to prevent duplicate LOP.
+  const approvedLeaveDatesByUser = new Map();
 
-    summary.totalDays += 1;
+  const addApprovedLeaveDate = (userId, date) => {
+    if (!workingDateSet.has(date)) return;
 
-    const status = String(record.attendanceStatus || "")
-      .trim()
-      .toLowerCase();
+    const dates = approvedLeaveDatesByUser.get(userId) || new Set();
 
-    if (["present", "late present", "present late"].includes(status)) {
-      summary.present += 1;
-    } else if (status === "half-day present") {
-      summary.present += 0.5;
-    } else if (status === "absent") {
-      summary.absent += 1;
-    }
-  }
+    dates.add(date);
+    approvedLeaveDatesByUser.set(userId, dates);
+  };
 
-  // Count approved leave days separately.
+  // Process approved leaves.
   for (const leave of approvedLeaves) {
     if (!leave.user_id) continue;
-
-    const summary = getSummary(leave.user_id);
 
     const rawType = String(leave.leaveType || "")
       .trim()
@@ -1215,7 +1297,7 @@ const getAttendanceExportRows = async (
       targetColumn = "compOff";
     }
 
-    // Permission is not counted as a leave day.
+    // Permission is not a full-day leave.
     if (!targetColumn) continue;
 
     const isCompOff = targetColumn === "compOff";
@@ -1237,82 +1319,88 @@ const getAttendanceExportRows = async (
       continue;
     }
 
-    const firstDay = new Date(
-      Math.max(
-        Date.UTC(
-          leaveStart.getUTCFullYear(),
-          leaveStart.getUTCMonth(),
-          leaveStart.getUTCDate(),
-        ),
-        rangeStart.getTime(),
-      ),
+    const leaveStartKey = leaveStart.toISOString().slice(0, 10);
+    const leaveEndKey = leaveEnd.toISOString().slice(0, 10);
+
+    const leaveWorkingDates = [];
+
+    for (
+      let timestamp = Date.parse(`${leaveStartKey}T00:00:00.000Z`);
+      timestamp <= Date.parse(`${leaveEndKey}T00:00:00.000Z`);
+      timestamp += DAY_MS
+    ) {
+      const key = new Date(timestamp).toISOString().slice(0, 10);
+
+      if (workingDateSet.has(key)) {
+        leaveWorkingDates.push(key);
+      }
+    }
+
+    // Approved leave dates override Absent for LOP purposes.
+    for (const date of leaveWorkingDates) {
+      addApprovedLeaveDate(leave.user_id, date);
+    }
+
+    // Respect the selected leave-type filter for displayed leave totals.
+    if (!selectedTypes.includes(leave.leaveType)) continue;
+
+    const summary = getSummary(leave.user_id);
+
+    const overlappingDates = leaveWorkingDates.filter(
+      (date) => date >= startDate && date <= endDate,
     );
 
-    const lastDay = new Date(
-      Math.min(
-        Date.UTC(
-          leaveEnd.getUTCFullYear(),
-          leaveEnd.getUTCMonth(),
-          leaveEnd.getUTCDate(),
-          23,
-          59,
-          59,
-          999,
-        ),
-        rangeEnd.getTime(),
-      ),
-    );
-
-    if (firstDay > lastDay) continue;
-
-    const totalCalendarDays =
-      Math.floor(
-        (Date.UTC(
-          leaveEnd.getUTCFullYear(),
-          leaveEnd.getUTCMonth(),
-          leaveEnd.getUTCDate(),
-        ) -
-          Date.UTC(
-            leaveStart.getUTCFullYear(),
-            leaveStart.getUTCMonth(),
-            leaveStart.getUTCDate(),
-          )) /
-          86400000,
-      ) + 1;
-
-    const overlappingDays =
-      Math.floor(
-        (Date.UTC(
-          lastDay.getUTCFullYear(),
-          lastDay.getUTCMonth(),
-          lastDay.getUTCDate(),
-        ) -
-          Date.UTC(
-            firstDay.getUTCFullYear(),
-            firstDay.getUTCMonth(),
-            firstDay.getUTCDate(),
-          )) /
-          86400000,
-      ) + 1;
+    if (overlappingDates.length === 0) continue;
 
     const requestedDays =
-      Number(leave.totalDays) > 0 ? Number(leave.totalDays) : totalCalendarDays;
+      Number(leave.totalDays) > 0
+        ? Number(leave.totalDays)
+        : leaveWorkingDates.length;
 
-    const daysToCount =
-      overlappingDays === totalCalendarDays
-        ? requestedDays
-        : requestedDays * (overlappingDays / totalCalendarDays);
+    const dailyLeaveValue =
+      leaveWorkingDates.length > 0
+        ? requestedDays / leaveWorkingDates.length
+        : 0;
 
-    summary[targetColumn] += daysToCount;
+    summary[targetColumn] += overlappingDates.length * dailyLeaveValue;
+  }
+
+  // Process attendance records.
+  for (const record of attendance) {
+    if (!record.user_id || !workingDateSet.has(record.day)) {
+      continue;
+    }
+
+    const summary = getSummary(record.user_id, record.employeeId);
+
+    const status = String(record.attendanceStatus || "")
+      .trim()
+      .toLowerCase();
+
+    const approvedLeaveDates = approvedLeaveDatesByUser.get(record.user_id);
+
+    // Approved leave must not also count as Absent / LOP.
+    if (approvedLeaveDates?.has(record.day)) {
+      continue;
+    }
+
+    if (["present", "late present", "present late"].includes(status)) {
+      summary.present += 1;
+    } else if (status === "half-day present") {
+      summary.present += 0.5;
+    } else if (status === "absent") {
+      summary.lop += 1;
+    }
   }
 
   return [...summaries.values()]
     .map((summary) => ({
       ...summary,
+      totalWorkingDays,
+      totalDays: totalWorkingDays,
       totalLeaveDays: summary.cl + summary.sl + summary.compOff,
-      lop: 0,
     }))
-    .sort((a, b) => a.employeeId.localeCompare(b.employeeId));
+    .sort((a, b) => String(a.employeeId).localeCompare(String(b.employeeId)));
 };
 
 const getAttendanceApprovals = async () => {
